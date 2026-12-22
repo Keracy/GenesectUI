@@ -95,13 +95,14 @@ def port_open():
         return False
 
 
-def ensure_checkpoint_path(root):
+def ensure_model_paths(root):
     """Upgrade existing installations without rewriting custom ComfyUI paths."""
     import yaml
 
     home = root / "Backend" / "ComfyUI"
-    checkpoints = root / "AI_Models" / "checkpoints"
-    checkpoints.mkdir(parents=True, exist_ok=True)
+    folders = {"checkpoints": "checkpoints", "upscale_models": "upscalers"}
+    for folder in folders.values():
+        (root / "AI_Models" / folder).mkdir(parents=True, exist_ok=True)
     path = home / "extra_model_paths.yaml"
     if path.is_symlink():
         return
@@ -114,13 +115,17 @@ def ensure_checkpoint_path(root):
             if not isinstance(section, dict):
                 continue
             base = home / (section.get("base_path") or "")
-            for entry in section.get("checkpoints", "").splitlines():
-                if entry and (base / entry).resolve() == checkpoints.resolve():
-                    return
-        key = "genesect_checkpoints"
+            for kind, folder in list(folders.items()):
+                target = (root / "AI_Models" / folder).resolve()
+                if any(entry and (base / entry).resolve() == target for entry in section.get(kind, "").splitlines()):
+                    del folders[kind]
+        if not folders:
+            return
+        key = "genesect_models"
         while key in config:
             key += "_"
-        suffix = f"{key}:\n  base_path: ../../AI_Models\n  checkpoints: checkpoints\n"
+        suffix = f"{key}:\n  base_path: ../../AI_Models\n" + "".join(
+            f"  {kind}: {folder}\n" for kind, folder in folders.items())
         updated = raw + (b"\n" if raw else b"") + suffix.encode()
         if yaml.safe_load(updated) != {**config, **yaml.safe_load(suffix)}:
             return
@@ -131,9 +136,9 @@ def ensure_checkpoint_path(root):
 
 def start_engine():
     try:
-        ensure_checkpoint_path(ROOT)
+        ensure_model_paths(ROOT)
     except OSError as exc:
-        print(f"Не удалось подключить AI_Models/checkpoints: {exc}", file=sys.stderr)
+        print(f"Не удалось подключить папки AI_Models: {exc}", file=sys.stderr)
     # Never take ownership of an already running ComfyUI.
     if port_open() or os.environ.get("GENESECT_EXTERNAL_COMFY") == "1":
         return None

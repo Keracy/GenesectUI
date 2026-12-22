@@ -57,6 +57,23 @@ class DesktopTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn(name, svg)
 
+    def test_upscaler_choices_are_in_workspace_before_engine_connects(self):
+        model = host.api.ROOT / "Models/Sharp & Bright.pth"
+        model.parent.mkdir()
+        model.touch()
+        with patch.multiple(host.api.comfy, HOME=host.api.ROOT, UPSCALER_DIR=model.parent,
+                            info=unittest.mock.Mock(side_effect=AssertionError("ComfyUI unavailable"))):
+            status, page = self.request("/workspace")
+        self.assertEqual(status, 200)
+        for field in ("plainUpscaler", "labUpscaler", "upscaler", "upscale-upscaler"):
+            with self.subTest(field=field):
+                start = page.index(f'<select id="{field}"')
+                select = page[start:page.index("</select>", start)]
+                self.assertEqual(select.count("<option "), len(host.api.comfy.METHODS)+1)
+                self.assertIn('value="model:Sharp &amp; Bright.pth"', select)
+                for key, title in host.api.comfy.METHODS.items():
+                    self.assertIn(f'<option value="{key}">{title}</option>', select)
+
     def test_tagger_upload_requires_session_and_returns_separate_groups(self):
         blob = b"image bytes"
         result = dict(groups=dict(general=[["blue_sky", .9]], artists=[["test", .3]]), errors=[])
@@ -123,23 +140,25 @@ class DesktopTest(unittest.TestCase):
         path.parent.mkdir(parents=True)
         original = b"# user settings\r\ngenesect:\r\n  base_path: ../../AI_Models\r\n  loras: LoRA\r\ncustom:\r\n  checkpoints: D:/Models"
         path.write_bytes(original)
-        host.ensure_checkpoint_path(root)
+        host.ensure_model_paths(root)
         updated = path.read_bytes()
         self.assertTrue(updated.startswith(original))
-        section = yaml.safe_load(updated)["genesect_checkpoints"]
+        section = yaml.safe_load(updated)["genesect_models"]
         folder = (path.parent / section["base_path"] / section["checkpoints"]).resolve()
         self.assertEqual(folder, root / "AI_Models/checkpoints")
         self.assertTrue(folder.is_dir())
-        host.ensure_checkpoint_path(root)
+        self.assertEqual(section["upscale_models"], "upscalers")
+        self.assertTrue((root / "AI_Models/upscalers").is_dir())
+        host.ensure_model_paths(root)
         self.assertEqual(path.read_bytes(), updated)
 
     def test_checkpoint_path_already_in_multiline_config(self):
         root = host.api.ROOT
         path = root / "Backend/ComfyUI/extra_model_paths.yaml"
         path.parent.mkdir(parents=True)
-        original = b"models:\n  base_path: ../../AI_Models\n  checkpoints: |\n    other\n    checkpoints\n"
+        original = b"models:\n  base_path: ../../AI_Models\n  checkpoints: |\n    other\n    checkpoints\n  upscale_models: upscalers\n"
         path.write_bytes(original)
-        host.ensure_checkpoint_path(root)
+        host.ensure_model_paths(root)
         self.assertEqual(path.read_bytes(), original)
         self.assertTrue((root / "AI_Models/checkpoints").is_dir())
 

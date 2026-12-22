@@ -13,6 +13,8 @@ ROOT = APP / "Backend"
 # Legacy projects store a path-dependent ID. Keep that ID stable after moving the files.
 ID_FILE = APP / "AI_Models" / "lora-id-map.json"
 CHECKPOINT_DIR = APP / "AI_Models" / "checkpoints"
+UPSCALER_DIR = APP / "AI_Models" / "upscalers"
+UPSCALER_EXTENSIONS = (".safetensors", ".pth", ".pt")
 LORA_DIR = APP / "AI_Models" / "LoRA"
 WAN_LORA_DIR = APP / "AI_Models" / "Wan22-I2V-14B" / "loras"
 HOME = ROOT / "ComfyUI"
@@ -26,6 +28,28 @@ METHODS = {"latent": "Latent · bislerp", "latent-nearest": "Latent · nearest-e
 DEFAULT_SAMPLER = "euler_ancestral"
 SCHEDULES = ("normal","simple","sgm_uniform","karras","exponential","ddim_uniform",
              "beta","linear_quadratic","kl_optimal")
+
+
+def upscale_methods():
+    # Keep local choices available while ComfyUI is starting or reconnecting.
+    names = set()
+    for folder in (UPSCALER_DIR, HOME / "models" / "upscale_models"):
+        try:
+            for path in folder.rglob("*"):
+                if path.suffix.lower() in UPSCALER_EXTENSIONS and path.is_file() and not path.is_symlink():
+                    names.add(path.relative_to(folder).as_posix())
+        except OSError:
+            continue
+    return {**METHODS, **{"model:" + name: name for name in sorted(names, key=str.casefold)}}
+
+
+def upscale_method(value):
+    value = (value or "latent").strip()
+    if value.lower() in METHODS:
+        return value.lower()
+    if value.startswith("model:") and value in upscale_methods():
+        return value
+    raise ValueError(f"Нет апскейлера «{value.removeprefix('model:')}». Проверьте AI_Models/upscalers.")
 
 
 def settings(d):
@@ -66,7 +90,9 @@ def api(path, body=None, timeout=8):
 
 
 def choices(node,field):
-    options = api("/object_info/"+node)[node]["input"]["required"][field][0]
+    spec = api("/object_info/"+node)[node]["input"]["required"][field]
+    # V3 nodes such as UpscaleModelLoader expose ["COMBO", {"options": [...]}].
+    options = spec[1].get("options") if spec[0] == "COMBO" and len(spec)>1 else spec[0]
     if not isinstance(options,list):
         raise RuntimeError(f"ComfyUI не вернул список для {node}.")
     return options
@@ -116,7 +142,7 @@ def info():
     sampler = api("/object_info/KSampler")["KSampler"]["input"]["required"]
     return dict(checkpoints=models,device=stats["devices"][0]["name"],
                 schedulers=[s for s in SCHEDULES if s in sampler["scheduler"][0]],
-                methods=METHODS,samplers=sampler["sampler_name"][0])
+                methods=upscale_methods(),samplers=sampler["sampler_name"][0])
 
 
 def connect():
@@ -350,9 +376,7 @@ def build(p, token, source, adapters):
         width,height=(round(n*factor/16)*16 for n in (w,h))
         if width<=w or height<=h:
             raise ValueError("Для Upscale увеличьте масштаб или уменьшите исходный размер.")
-        method=(spec.get("upscaler") or "latent").strip().lower()
-        if method not in METHODS:
-            raise ValueError("Выберите апскейлер ComfyUI из списка. Доступны Latent, Latent-nearest, Lanczos и Bicubic.")
+        method=upscale_method(spec.get("upscaler"))
         if latent is None:
             pixels=add("input","LoadImage",image=source)
         if method.startswith("latent"):
@@ -363,7 +387,21 @@ def build(p, token, source, adapters):
         else:
             if latent is not None:
                 pixels=add("decodeBase","VAEDecode",samples=latent,vae=vae)
+            neural = method.startswith("model:")
+            if neural:
+                name = method.removeprefix("model:")
+                available = choices("UpscaleModelLoader", "model_name")
+                filename = next((f for f in available if f.replace("\\", "/") == name), None)
+                if filename is None:
+                    raise ValueError(f"ComfyUI не видит «{name}». Перезапустите ComfyUI для подключения AI_Models/upscalers.")
+                loader = add("upscaler", "UpscaleModelLoader", model_name=filename)
+                pixels = add("enlarge", "ImageUpscaleWithModel", upscale_model=loader, image=pixels)
+                # The network has a fixed scale. Keep the requested output size and 2048 px limit.
+                method = "lanczos"
             pixels=add("scale","ImageScale",image=pixels,upscale_method=method,width=width,height=height,crop="disabled")
+            if neural and spec["denoise"] == 0:
+                add("image","SaveImage",images=pixels,filename_prefix=token)
+                return graph,(width,height)
             latent=add("encode","VAEEncode",pixels=pixels,vae=vae)
         if spec["denoise"]>0:
             latent=sample("refine",latent,spec.get("steps",15),spec["denoise"])

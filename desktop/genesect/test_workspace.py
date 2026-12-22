@@ -56,6 +56,40 @@ class WorkspaceTest(unittest.TestCase):
             path.with_suffix(".txt").write_text("sample")
         return parent
 
+    def test_gallery_settings_use_the_recorded_frame_and_preserve_zero(self):
+        folder = self.series("0001")
+        opts = dict(backend="comfy", checkpoint="old.safetensors", sampler="euler", scheduler="normal",
+                    steps=28, guidance=5, size="512x512", hires=dict(scale=2, denoise=.32))
+        control = dict(model="pose", strength=.8, start=0, end=90, first=True, hires=False, map="private")
+        frame = dict(seed=1, prompt="sample", guidance=0, size="896x1024", controls=[control],
+                     cast=["A", "B"], scene=1, environment="City")
+        app.save_json(folder / "queue.json", dict(options=opts, images=[frame], scenes=[dict(name="Walk")]))
+        data = self.request("picture", series=folder.name, file="0001_1.png")
+        settings = data["settings"]
+        self.assertEqual(settings["checkpoint"], "old.safetensors")
+        self.assertEqual((settings["guidance"], settings["steps"], settings["size"]), (0, 28, "896x1024"))
+        self.assertEqual((settings["cast"], settings["scene"], settings["environment"]), ("A, B", "Walk", "City"))
+        self.assertEqual(settings["upscale"]["steps"], 15)
+        self.assertEqual(settings["controls"][0]["start"], 0)
+        self.assertNotIn("map", settings["controls"][0])
+        self.assertEqual(self.request("picture", series=folder.name, file="0002_2.png"), {"prompt": "sample"})
+
+    def test_gallery_keeps_upscale_and_original_settings_separate(self):
+        source, target = self.series("0001"), self.series("0002")
+        app.save_json(source / "queue.json", dict(options=dict(checkpoint="base", steps=32, sampler="euler"),
+                                                 images=[dict(seed=1, prompt="source")]))
+        opts = dict(checkpoint="refiner", sampler="dpmpp_2m", steps=32, upscale=dict(steps=12, denoise=.4))
+        frame = dict(seed=1, prompt="result", first_pass=dict(prompt="source", loras=[]))
+        ref = dict(series=source.name, file="0001_1.png")
+        app.save_json(target / "queue.json", dict(options=opts, images=[frame], upscale_source=ref))
+        data = self.request("picture", series=target.name, file="0001_1.png")
+        self.assertEqual(data["first_prompt"], "source")
+        self.assertEqual(data["source_settings"]["steps"], 32)
+        self.assertEqual(data["source_settings"]["checkpoint"], "base")
+        self.assertEqual(data["settings"]["sampler"], "dpmpp_2m")
+        self.assertEqual(data["settings"]["upscale"]["steps"], 12)
+        self.assertNotIn("steps", data["settings"])
+
     def test_gallery_uses_frame_creation_instead_of_series_or_copy_time(self):
         source = self.series("0001")
         png = PngInfo()

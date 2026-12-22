@@ -327,13 +327,30 @@ html:has(#gallery[open]){overflow:hidden}
 .stepFrame svg{height:28px;width:28px}
 #frameBack{left:14px}#frameNext{right:14px}
 #frameInfo{width:clamp(300px,26vw,450px);min-width:0;background:#192220;border-left:1px solid #ffffff19;
- padding:12px 18px 18px;overflow:auto;overscroll-behavior:contain}
-#frameInfo .between{gap:4px}
-#frameInfo h2{font-size:17px}
-#frameInfo p,#frameSeries{color:#b4c7c0;overflow-wrap:anywhere}
-#frameInfo #copyPrompt{color:#a7e7c9;padding:5px}
-#frameInfo #hidePrompt{font-size:21px}
-#frameMeta{color:#daeee6;font-size:14px;margin-top:12px;overflow-wrap:anywhere;font-weight:600}
+ padding:0 18px 18px;overflow:auto;overscroll-behavior:contain;container-type:inline-size}
+#frameInfo .frameInfoHead{display:flex;align-items:center;gap:6px;padding:14px 0;position:sticky;top:0;z-index:2;background:var(--panel)}
+#frameInfo h2{font-size:17px;margin:0}
+#frameInfo p{overflow-wrap:anywhere}
+#frameInfo .frameInfoHead > button[type=button]{min-width:32px;width:32px;min-height:32px;height:32px;padding:0;border-radius:7px}
+#frameInfo #frameDetailsToggle{margin-right:auto;background:transparent;color:var(--sub);border-color:transparent}
+#frameInfo #frameDetailsToggle svg{width:19px;height:19px}
+#frameInfo #frameDetailsToggle:is(:hover,[aria-expanded=true]){background:var(--tint);color:var(--accent)}
+#frameInfo #copyPrompt span{display:none}
+@container (min-width:310px){
+ #frameInfo #copyPrompt{width:auto;padding:0 11px}
+ #frameInfo #copyPrompt span{display:inline}
+ #frameInfo #copyPrompt svg{display:none}
+}
+#frameDetails{padding:14px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.45;user-select:text;overflow-wrap:anywhere}
+#frameMeta dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;margin:0;font-variant-numeric:tabular-nums}
+#frameMeta dt{color:var(--sub)}
+#frameMeta dd{margin:0;text-align:right;white-space:pre-wrap}
+@container (max-width:309px){
+ #frameMeta dt.modelName,#frameMeta dt.modelName+dd{grid-column:1/-1;text-align:left}
+ #frameMeta dt.modelName+dd{margin-top:-5px}
+}
+#frameMeta h3{margin:14px 0 7px;font-size:13px;color:var(--accent)}
+#frameMeta p{margin:12px 0 0}
 #frameLoras{margin-top:14px;display:grid;gap:12px;font-size:13px;user-select:text}
 #frameLoras:empty{display:none}
 #frameLoras h3{margin:0 0 5px;color:#b2e8ce;font-size:13px;font-weight:600}
@@ -368,7 +385,8 @@ html:has(#gallery[open]){overflow:hidden}
  #viewerBar{flex-wrap:wrap;padding-inline:5px}
  .zoomSlot{order:3;flex-basis:100%}
  #viewerBar #zoomTools button{min-height:36px}
- #frameInfo{width:100%;max-height:43%;border-left:0;border-top:1px solid #ffffff30;padding:6px 14px 14px}
+ #frameInfo{width:100%;max-height:43%;border-left:0;border-top:1px solid #ffffff30;padding:0 14px 14px}
+ #frameInfo .frameInfoHead{padding:10px 0}
  #detailBody{flex-direction:column}
  #frameBack{left:4px}#frameNext{right:4px}
  .stepFrame{width:42px;height:48px;top:calc(50% - 24px);padding:4px}
@@ -635,7 +653,7 @@ dialog::backdrop{background:#050608a8}
 #viewerBar button[aria-expanded=true]{background:var(--tint);color:var(--accent);border-color:transparent}
 #viewerBar #framePosition,#frameInfo h2,#frameMeta,#framePrompt{color:var(--text)}
 #frameInfo #copyPrompt,#frameLoras h3,#frameLoras b{color:var(--accent)}
-#frameInfo p,#frameSeries{color:var(--sub)}
+#frameInfo p{color:var(--sub)}
 #viewerBar .danger{color:var(--danger)}
 #viewerBar .danger:hover:not(:disabled){background:var(--alertBg);border-color:transparent;color:var(--danger)}
 #viewerBar #closeDetail,#viewerBar #closeImage{background:var(--control);color:var(--text);border-color:var(--edge)}
@@ -646,9 +664,6 @@ dialog::backdrop{background:#050608a8}
 #filmstrip button[aria-current=true]{border-color:var(--accent)}
 #upscaleDialog :is(input,select,textarea):not([type=checkbox]){background:var(--field);color:var(--text);border-color:var(--edge)}
 #viewerBar svg,#filmstrip svg,.tileActions svg svg{stroke-width:1.6}
-
-/* Prompt metadata follows the full text, outside the copy target. */
-#frameLoras{margin-block:16px 20px}
 
 /* Keep native input semantics and keyboard selection. */
 #topBar #modeTabs button[aria-selected=true],.projectTools .primary,#scenePanel #addScene,
@@ -715,6 +730,8 @@ input[type=checkbox]{accent-color:var(--accent)}
    padding:4px;box-shadow:0 8px 20px #0003;scrollbar-width:thin
   }
   select option{min-height:36px;border-radius:6px;padding:8px 12px;gap:8px;white-space:normal;overflow-wrap:anywhere;font:14px/20px var(--ui)}
+  select[data-upscaler] option[value=lanczos]+option{margin-top:7px;position:relative}
+  select[data-upscaler] option[value=lanczos]+option::before{content:"";position:absolute;inset:-4px 6px auto;height:1px;background:var(--line)}
   select option:checked{background:var(--tint);color:var(--accent)}
   select option:enabled:is(:hover,:focus-visible){background:var(--hover);color:var(--text);outline:none}
   select option::checkmark{order:1;margin-left:auto;color:var(--accent)}

@@ -12,6 +12,49 @@ import genesect_server as app
 from comfy_backend import render as real_render
 
 
+class UpscalerTest(unittest.TestCase):
+    def test_comfy_choices_support_both_node_schemas(self):
+        names = ["4x-Sharp.pt"]
+        for field in ([names, {}], ["COMBO", {"options": names, "multiselect": False}]):
+            data = {"UpscaleModelLoader": {"input": {"required": {"model_name": field}}}}
+            with patch.object(app.comfy, "api", return_value=data):
+                self.assertEqual(app.comfy.choices("UpscaleModelLoader", "model_name"), names)
+
+    def test_upscale_graph_and_missing_model(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / "Anime/Sharp.pth"
+            path.parent.mkdir()
+            path.touch()
+            (root / "transfer.pth.part").touch()
+            choices = lambda node, key: ["base"] if node == "CheckpointLoaderSimple" else [r"Anime\Sharp.pth"]
+            with patch.multiple(app.comfy, HOME=root, UPSCALER_DIR=root, choices=choices):
+                methods = app.comfy.upscale_methods()
+                self.assertEqual(len(methods), len(app.comfy.METHODS)+1)
+                key = "model:Anime/Sharp.pth"
+                self.assertEqual(methods[key], "Anime/Sharp.pth")
+                options = app.options(dict(w=1024, h=768, checkpoint="base", enabled=True,
+                                           scale=1.5, denoise=.35, upscaler=key))
+                params = dict(options, prompt="sample", seed=1)
+                graph, size = app.comfy.build(params, "token", None, {})
+                self.assertEqual(size, (1536, 1152))
+                self.assertEqual(graph["upscaler"]["inputs"]["model_name"], r"Anime\Sharp.pth")
+                self.assertEqual(graph["enlarge"]["class_type"], "ImageUpscaleWithModel")
+                self.assertEqual(graph["enlarge"]["inputs"]["image"], ["decodeBase", 0])
+                self.assertEqual(graph["scale"]["inputs"]["image"], ["enlarge", 0])
+                self.assertEqual(graph["refine"]["inputs"]["latent_image"], ["encode", 0])
+                params["upscale"] = params.pop("hires")
+                graph, _ = app.comfy.build(params, "token", "frame.png", {})
+                self.assertEqual(graph["enlarge"]["inputs"]["image"], ["input", 0])
+                params["upscale"]["denoise"] = 0
+                graph, _ = app.comfy.build(params, "token", "frame.png", {})
+                self.assertEqual(graph["image"]["inputs"]["images"], ["scale", 0])
+                self.assertNotIn("refine", graph)
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, "Sharp.pth"):
+                    app.comfy.build(params, "token", "frame.png", {})
+
+
 class QueueTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

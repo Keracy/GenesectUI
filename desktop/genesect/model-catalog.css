@@ -96,6 +96,7 @@
 .mcKind{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:6px;padding:3px 8px;background:#15151be6;color:#fff;font:600 11px/1.5 var(--ui);border-radius:6px}
 .mcKind::before{content:"";width:6px;height:6px;background:#98caff;border-radius:2px}
 [data-kind=lora] .mcKind::before{background:#ffaba9;border-radius:50%}
+[data-kind=upscaler] .mcKind::before{background:#8adbc5;transform:rotate(45deg)}
 .mcMeta{position:absolute;inset:auto 0 0;display:flex;justify-content:space-between;align-items:end;gap:6px;
  padding:30px 11px 9px;color:#fff;font:600 12px/1.4 var(--ui);background:linear-gradient(transparent,#090911ca);text-shadow:0 1px 3px #000a}
 .mcBadge,.mcByline{overflow:clip;text-overflow:ellipsis;white-space:nowrap;min-width:0}

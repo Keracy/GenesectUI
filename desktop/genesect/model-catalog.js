@@ -4,6 +4,7 @@ const modelHub=(()=>{
  const token=$('mcToken'),search=$('mcSearch'),matches=$('mcMatches'),list=$('mcList');
  const hint=$('mcHint'),file=$('mcFile'),version=$('mcVersion'),download=$('mcDownload');
  const loraMode=$('mcLoraMode');
+ const kindNames={lora:'LoRA',checkpoint:'Чекпоинт',upscaler:'Апскейлер'};
  const videoTarget=()=>selected?.kind==='lora'&&loraMode.value==='video';
  const progress=$('mcProgress').querySelector('progress'),status=$('mcStatus'),cancel=$('mcCancel');
  const view=$('mcViewport'),more=$('mcMore'),loading=$('mcLoading'),details=$('mcDetails'),columns=$('mcColumns');
@@ -92,6 +93,9 @@ const modelHub=(()=>{
  };
  function setKind(value){
   for(const button of kind.children)button.setAttribute('aria-pressed',String(button.value===value));
+  $('mcBaseFilter').disabled=value==='upscaler';
+  if(value==='upscaler')$('mcBaseFilter').value='';
+  updateFilters();
  }
  for(const button of kind.children)button.onclick=()=>{
   if(button.getAttribute('aria-pressed')==='true')return;
@@ -180,7 +184,8 @@ const modelHub=(()=>{
  function buttonState(){
   const entry=files[version.value],installed=videoTarget()?entry?.installed_video:entry?.installed;
   loraMode.disabled=pending||running;
-  $('mcDestination').querySelector('span').textContent=selected?.kind==='lora'?'AI_Models / LoRA'+(videoTarget()?' / Video':''):'AI_Models / checkpoints';
+  $('mcDestination').querySelector('span').textContent='AI_Models / '+(selected?.kind==='lora'?
+   'LoRA'+(videoTarget()?' / Video':''):selected?.kind==='upscaler'?'upscalers':'checkpoints');
   download.hidden=!entry?.ticket;
   download.disabled=!!installed||pending||running||!entry?.ticket;
   download.replaceChildren(installed?'Установлено':pending?'Подключение…':running?'Идёт загрузка':'Скачать');
@@ -202,6 +207,7 @@ const modelHub=(()=>{
   loraMode.value=video?'video':'image';
   $('mcDestination').hidden=!entry.ticket;
   $('mcFileNote').textContent=entry.ticket?'Перед установкой Genesect проверит SHA-256 и содержимое файла.':
+   selected.kind==='upscaler'?'Только просмотр. Для установки нужен проверяемый файл .pth, .pt или .safetensors.':
    entry.format==='SafeTensor'?'Только просмотр. Недостаточно данных для проверки файла.':
    'Только просмотр. Для установки выберите отдельный файл SafeTensors.';
   buttonState();
@@ -316,7 +322,7 @@ const modelHub=(()=>{
   preview.replaceChildren(host.icon('hub'));
   previewCover(b.querySelector('img'));
   $('mcName').textContent=item.name;
-  $('mcAuthor').textContent=[item.author,item.kind==='lora'?'LoRA':'Чекпоинт'].filter(Boolean).join(' · ');
+  $('mcAuthor').textContent=[item.author,kindNames[item.kind]].filter(Boolean).join(' · ');
   explain('Загрузка версий…');details.hidden=false;details.scrollTop=0;syncDetails();
   $('mcBack').focus({preventScroll:true});
   if(!compact.matches){layout();b.scrollIntoView({block:'nearest'})}
@@ -368,7 +374,7 @@ const modelHub=(()=>{
   fetching.clear();
  }
  function tile(item){
-  const row=el('button','mcTile'),art=el('span','mcArt'),type=item.kind==='lora'?'LoRA':'Чекпоинт';
+  const row=el('button','mcTile'),art=el('span','mcArt'),type=kindNames[item.kind];
   row.type='button';row.setAttribute('aria-pressed','false');row.title=item.name;
   row.dataset.kind=item.kind;row.setAttribute('aria-controls','mcDetails');
   const placeholder=el('span','mcPlaceholder');
@@ -433,7 +439,7 @@ const modelHub=(()=>{
    if(seq!==revision)return;
    let added=0;
    for(const item of data.items){
-    if(!['lora','checkpoint'].includes(item.kind))throw Error(outdated);
+    if(!Object.hasOwn(kindNames,item.kind))throw Error(outdated);
     if(filters.kind!=='all'&&item.kind!==filters.kind)continue;
     if(provider==='civitai'&&filters.base&&item.base!==filters.base)continue;
     if(seen.has(item.id))continue;
@@ -490,7 +496,9 @@ const modelHub=(()=>{
    for(const f of files)if(f.name===state.name&&state.kind===selected?.kind)f[state.video?'installed_video':'installed']=true;
    say('Установлено · '+state.name);
    if(lastJob!==state.job){
-    lastJob=state.job;refreshEngine();
+    lastJob=state.job;
+    if(state.kind==='upscaler')host.modelsChanged('upscaler');
+    else refreshEngine();
     if(state.kind==='lora'&&!$('videoPanel').hidden)videoUI.refresh();
     if(!dialog.open)host.notify('Установлено · '+state.name);
    }

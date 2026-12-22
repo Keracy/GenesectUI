@@ -181,7 +181,7 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 #launchAmount:not(:empty){border-left:1px solid #fff5;padding-left:12px;margin-left:3px;font-size:13px;font-weight:500;white-space:nowrap}
 #task #taskControls,#task #taskControls button{margin-top:0}
 #settings #task #taskDetail{font-size:12px;margin:0}
-#settings :is(#plainMode,#labMode,#batchMode){display:block;width:100%;text-overflow:ellipsis}
+#settings :is(#plainMode,#labMode,#batchMode,select[data-upscaler]){display:block;width:100%;text-overflow:ellipsis}
 #settings #formatOptions{margin-top:12px}
 #settings #hiGroup>.blockHead{white-space:nowrap}
 #settings #hiGroup #estimate{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis}

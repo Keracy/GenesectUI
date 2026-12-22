@@ -461,7 +461,7 @@ def prepare_runtime(setup, app, missing, gpu):
     tmp = state.with_suffix('.tmp')
     tmp.write_text(json.dumps({key: runtime_times(app, entries)}, separators=(',', ':')), encoding='utf-8')
     tmp.replace(state)
-    for folder in ['AI_Models/checkpoints', 'AI_Models/LoRA/Video', 'UnslothBatch/_editor', 'Backend/ComfyUI/input',
+    for folder in ['AI_Models/checkpoints', 'AI_Models/upscalers', 'AI_Models/LoRA/Video', 'UnslothBatch/_editor', 'Backend/ComfyUI/input',
                    'Backend/ComfyUI/output', 'Backend/ComfyUI/models/checkpoints',
                    'Backend/ComfyUI/models/loras', 'logs']:
         (app / folder).mkdir(parents=True, exist_ok=True)

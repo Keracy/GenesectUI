@@ -76,7 +76,7 @@ def payload():
         for name in ('rocm_sdk', 'rocm-7.2.1.dist-info'):
             for path in tree(SITE + '/' + name):
                 z.write(ROOT / path, 'amd/' + path)
-        z.writestr('app/Backend/ComfyUI/extra_model_paths.yaml', 'genesect:\n  base_path: ../../AI_Models\n  checkpoints: checkpoints\n  loras: LoRA\n')
+        z.writestr('app/Backend/ComfyUI/extra_model_paths.yaml', 'genesect:\n  base_path: ../../AI_Models\n  checkpoints: checkpoints\n  upscale_models: upscalers\n  loras: LoRA\n')
         z.writestr('app/ComfyUI-Backend.cmd', '@echo off\r\ncd /d "%~dp0Backend" || exit /b 1\r\n'
                    'python_embeded\\python.exe -s ComfyUI\\main.py --windows-standalone-build '
                    '--disable-auto-launch --listen 127.0.0.1 --port 8188 --offline --disable-metadata '

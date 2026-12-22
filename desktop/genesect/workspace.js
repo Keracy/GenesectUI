@@ -79,7 +79,8 @@ const host=parent.connect(window,{
  usesAvatar:cardDeck.usesAvatar,cardDeleted:cardDeck.cardDeleted,
  dexFiltersChanged(kind,settings){animadex.filtersChanged(kind,settings)},
  modelsChanged(target){
-  if(target==='checkpoint')refreshEngine();
+  if(target==='upscaler')refreshUpscalers();
+  else if(target==='checkpoint')refreshEngine();
   else if(target==='image')loadLoras(true);
   else if(studioModeIndex===3&&host.active())videoUI.refresh(true);
  },
@@ -90,7 +91,7 @@ const host=parent.connect(window,{
   projectControls();
  },
  activate(){
-  syncShell();animadex.activate();
+  syncShell();animadex.activate();refreshUpscalers();
   if(ready&&studioModeIndex===3)videoUI.refresh();
   if($('engineDialog').open)syncEnginePanel();
   if(ready){parent.remember('mode',studioModeIndex);syncLayout();poll();refreshStage();cardDeck.reloadShelf()}
@@ -731,6 +732,16 @@ function saveControlPref(el){
 function restoreField(el,value){
  if(value==null)return;
  if(el.type==='checkbox')el.checked=value===true;
+ else if(el.hasAttribute('data-upscaler')){
+  // Older projects used a free-text field. An empty value meant latent.
+  const saved=String(value).trim();
+  if(saved.startsWith('model:')&&![...el.options].some(o=>o.value===saved)){
+   const missing=new Option(saved.slice(6)+' · недоступно',saved);
+   el.append(missing);
+  }
+  el.value=saved.startsWith('model:')?saved:saved.toLowerCase();
+  if(el.selectedIndex<0)el.value='latent';
+ }
  else if(!el.options||[...el.options].some(o=>o.value===value))el.value=value;
 }
 function copyPreferences(previous){

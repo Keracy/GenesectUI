@@ -116,6 +116,56 @@ class CatalogTests(unittest.TestCase):
             catalog.command("check-import", request)
         self.assertEqual((folder / name).read_bytes(), raw)
 
+    def test_upscaler_import_scope_and_validation(self):
+        folder = self.root / "AI_Models/upscalers"
+        catalog = models.Catalog(self.root, upscalers=folder)
+        name = "4x-Test.pth"
+        for target in ("image", "video", "checkpoint"):
+            with self.assertRaises(ValueError):
+                catalog.command("check-import", dict(target=target, name=name, size=6))
+        with patch.object(models, "check_weights", side_effect=ValueError("Invalid")):
+            with self.assertRaisesRegex(ValueError, "Invalid"):
+                catalog.import_model(Stream(self.raw), len(self.raw), name, "upscaler")
+        self.assertEqual(list(folder.iterdir()), [])
+        with patch.object(models, "check_weights") as verify:
+            catalog.import_model(Stream(self.raw), len(self.raw), name, "upscaler")
+            self.assertEqual(verify.call_args.args[1:], ("upscaler", ".pth"))
+        self.assertEqual((folder / name).read_bytes(), self.raw)
+        self.assertTrue(catalog.installed("upscaler", name))
+
+    def test_upscaler_hub_files_and_hash(self):
+        data = dict(provider="civitai", kind="upscaler", id="123")
+        f = dict(type="Model", name="4x-Test.pt", sizeKB=len(self.raw)/1024,
+                 hashes={"SHA256": hashlib.sha256(self.raw).hexdigest()},
+                 downloadUrl="https://civitai.com/api/download/models/45")
+        meta = dict(id=123, name="Test", type="Upscaler", modelVersions=[dict(name="v2",
+                    files=[f, dict(f, name="unsafe.pt", pickleScanResult="Danger"), dict(f, name="nohash.pth", hashes={})])])
+        with patch.object(models, "page", return_value=([meta], "")) as page:
+            item, = self.cat.command("search", data)["items"]
+            self.assertEqual((item["kind"], page.call_args.args[2]["types"]), ("upscaler", "Upscaler"))
+        with patch.object(models, "api", return_value=meta):
+            entry, = self.cat.command("files", data)["items"]
+        ticket = dict(data, ticket=entry["ticket"])
+        with patch.object(models, "check_weights") as verify:
+            self.assertEqual(self.install(ticket, b"wrong"), "error")
+            verify.assert_not_called()
+            self.assertEqual(self.install(ticket, self.raw), "done")
+            self.assertEqual(verify.call_args.args[1:], ("upscaler", ".pt"))
+        self.assertTrue(self.cat.installed("upscaler", "4x-Test.pt"))
+
+    def test_hf_upscalers_do_not_require_text_to_image_pipeline(self):
+        data = dict(provider="hf", kind="upscaler", query="UltraSharp")
+        paths = ["4x-UltraSharp.pth", "4x-UltraSharp.safetensors", "upscale_lora.safetensors"]
+        model = dict(id="artist/UltraSharp", sha="a"*40, siblings=[
+            dict(rfilename=p, size=100, lfs=dict(sha256="b"*64)) for p in paths])
+        with patch.object(models, "page", return_value=([model], "")) as page:
+            item, = self.cat.command("search", data)["items"]
+            self.assertNotIn("pipeline_tag", page.call_args.args[2])
+            self.assertEqual(item["kind"], "upscaler")
+        with patch.object(models, "api", return_value=model):
+            items = self.cat.command("files", dict(data, id=item["id"]))["items"]
+            self.assertEqual([x["name"] for x in items], paths[:2])
+
     def test_civitai_checkpoint_and_trigger_metadata(self):
         folder = self.root / "AI_Models/checkpoints"
         self.cat = models.Catalog(self.root, checkpoints=folder)

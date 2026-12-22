@@ -198,7 +198,7 @@
 <label for="plainDenoise">Denoise<input id="plainDenoise" name="denoise" type="number" min="0" max="1" step="any" value="0.32" required></label>
 <label for="plainRefine">Шаги Upscale<input id="plainRefine" name="refine" type="number" min="1" max="100" placeholder="15"></label>
 </div>
-<label for="plainUpscaler" class="gap">Апскейлер<input id="plainUpscaler" name="upscaler" list="available" placeholder="По умолчанию"></label>
+<label for="plainUpscaler" class="gap">Апскейлер<select id="plainUpscaler" name="upscaler" data-upscaler>UPSCALERS_HERE</select></label>
 <div id="plainExtra" hidden>
 <label class="checkLine"><input id="plainReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
 <p>Первый проход создаётся заново по seed. Затем кадр увеличивается с дополнительными LoRA. Исходный файл останется без изменений.</p>
@@ -279,7 +279,7 @@
 <label for="labDenoise">Denoise<input id="labDenoise" name="denoise" type="number" min="0" max="1" step="any" value="0.32" required></label>
 <label for="labRefine">Шаги Upscale<input id="labRefine" name="refine" type="number" min="1" max="100" placeholder="15"></label>
 </div>
-<label for="labUpscaler" class="gap">Апскейлер<input id="labUpscaler" name="upscaler" list="available" placeholder="По умолчанию"></label>
+<label for="labUpscaler" class="gap">Апскейлер<select id="labUpscaler" name="upscaler" data-upscaler>UPSCALERS_HERE</select></label>
 <div id="labExtra" hidden>
 <p>Эти настройки Upscale применяются ко всем вариантам, включая контрольный кадр.</p>
 <label class="checkLine"><input id="labReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
@@ -420,7 +420,7 @@
 <label>Шаги Upscale<input id="refine" type="number" min="1" max="100" placeholder="15"></label>
 </div>
 <p id="denoiseHint">При Denoise 0 выполняется только увеличение.</p>
-<label class="gap">Апскейлер<input id="upscaler" list="available" placeholder="По умолчанию для модели"><datalist id="available"></datalist></label>
+<label for="upscaler" class="gap">Апскейлер<select id="upscaler" data-upscaler>UPSCALERS_HERE</select></label>
 <div id="batchExtra" hidden>
 <label class="checkLine"><input id="batchReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
 <p>Для второго прохода используются «LoRA для Upscale» ниже.</p>
@@ -429,8 +429,6 @@
 <textarea id="batchOverride" placeholder="Промпт каждого кадра плюс слова активации Upscale" maxlength="16000"></textarea>
 </details>
 </div>
-<button id="probe" type="button" class="link gap">Проверить поддержку Upscale</button>
-<p id="info" role="status"></p>
 </fieldset>
 </div>
 <div id="globalLoraBlock" class="folded"><h3><span class="loraTitle">Общие LoRA</span><span class="loraSummary"></span></h3>
@@ -1339,6 +1337,7 @@
       <button type="button" value="all" aria-pressed="true">Все</button>
       <button type="button" value="checkpoint" aria-pressed="false">Чекпоинты</button>
       <button type="button" value="lora" aria-pressed="false">LoRA</button>
+      <button type="button" value="upscaler" aria-pressed="false">Апскейлеры</button>
      </div>
      <span id="mcMatches" role="status"></span>
      <div class="mcDisplay">
@@ -1482,12 +1481,7 @@
 <label>Шаги<input id="upscale-refine" type="number" min="1" max="100" placeholder="По умолчанию"></label>
 </div>
 <label for="upscale-upscaler">Апскейлер</label>
-<select id="upscale-upscaler">
-<option value="latent">Latent · bislerp</option>
-<option value="latent-nearest">Latent · nearest-exact</option>
-<option value="bicubic">Bicubic</option>
-<option value="lanczos">Lanczos</option>
-</select>
+<select id="upscale-upscaler" data-upscaler>UPSCALERS_HERE</select>
 <p id="upscaleSize"></p>
 </fieldset>
 <div id="upscaleLoras"><details class="loraPanel"><summary>LoRA для Upscale<span></span></summary></details></div>
@@ -1523,11 +1517,15 @@
 <div id="frameHint" role="status"></div>
 </div>
 <aside id="frameInfo" aria-label="Данные кадра" hidden>
-<div class="between"><h2>Промпт</h2><button id="copyPrompt" type="button">Копировать</button>
+<div class="frameInfoHead"><h2>Промпт</h2>
+<button id="frameDetailsToggle" type="button" aria-expanded="false" aria-controls="frameDetails" aria-label="Параметры генерации" title="Параметры генерации"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.4"/></svg></button>
+<button id="copyPrompt" type="button" title="Копировать промпт" aria-label="Копировать промпт"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg><span>Копировать</span></button>
 <button id="hidePrompt" type="button" aria-label="Скрыть промпт"><svg class="glyph g-x" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></div>
-<div id="frameMeta"></div><p id="frameSeries"></p>
-<div id="framePrompt" class="gap"></div>
+<div id="frameDetails" role="group" aria-labelledby="frameDetailsToggle" hidden>
+<div id="frameMeta"></div>
 <div id="frameLoras"></div>
+</div>
+<div id="framePrompt"></div>
 <p class="shortcuts"><kbd>←</kbd> <kbd>→</kbd> Листать кадры<br><kbd>F</kbd> Избранное · <kbd>Del</kbd> В корзину<br><kbd>+</kbd> <kbd>−</kbd> Масштаб · <kbd>0</kbd> Вписать<br><kbd>I</kbd> Промпт · <kbd>Esc</kbd> К галерее</p>
 </aside>
 </div>

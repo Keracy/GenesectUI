@@ -36,7 +36,8 @@ DESKTOP = False
 TOKEN = secrets.token_hex(24)
 LOCK = threading.RLock()
 ASSISTANT = Assistant(comfy.APP, LOCK)
-MODEL_CATALOG = Catalog(comfy.HOME / "models", loras=comfy.LORA_DIR, checkpoints=comfy.CHECKPOINT_DIR)
+MODEL_CATALOG = Catalog(comfy.HOME / "models", loras=comfy.LORA_DIR, checkpoints=comfy.CHECKPOINT_DIR,
+                        upscalers=comfy.UPSCALER_DIR)
 MOBILE = Sharing()
 RNG = random.SystemRandom()
 STATE = dict(busy=False, stop=False, done=0, total=0, error="", folder="",
@@ -1337,8 +1338,11 @@ def options(d):
             spec["steps"] = int(d["refine"])
             if not 1 <= spec["steps"] <= 100:
                 raise ValueError("Укажите от 1 до 100 шагов второго прохода.")
-        if d.get("upscaler","").strip():
-            spec["upscaler"] = d["upscaler"].strip()
+        method = d.get("upscaler", "")
+        if not isinstance(method, str):
+            raise ValueError("Выберите апскейлер из списка.")
+        if method.strip():
+            spec["upscaler"] = comfy.upscale_method(method)
         opts["hires"] = spec
     return opts
 
@@ -2114,6 +2118,47 @@ def recorded_loras(frame):
     return [dict(id=name, weight=entry["weight"]) for name, entry in rules.items() if entry["weight"]]
 
 
+def recorded_settings(queue, frame):
+    """Only expose generation parameters from the saved job, never live preferences."""
+    opts = queue["options"]
+    def fields(data, keys):
+        return {key: data[key] for key in keys if type(data.get(key)) in (str, int, float, bool)}
+
+    params = fields(opts, ("checkpoint", "model", "sampler", "scheduler", "size", "steps", "guidance"))
+    params.update(fields(frame, ("seed", "size", "guidance", "environment", "control_set")))
+    if queue.get("lab"):
+        params["mode"] = "Тест LoRA"
+    elif queue.get("upscale_source") or queue.get("source_series"):
+        params["mode"] = "Upscale"
+    elif queue.get("manual"):
+        params["mode"] = "Обычная генерация"
+    elif "scene" in frame:
+        params["mode"] = "Рандомайзер"
+    scenes, index = queue.get("scenes"), frame.get("scene")
+    if isinstance(scenes, list) and type(index) is int and 1 <= index <= len(scenes):
+        scene = scenes[index - 1]
+        if isinstance(scene, dict) and isinstance(scene.get("name"), str):
+            params["scene"] = scene["name"]
+    if isinstance(frame.get("cast"), list):
+        params["cast"] = ", ".join(name for name in frame["cast"] if isinstance(name, str))
+    spec = opts.get("upscale") or opts.get("hires")
+    if isinstance(spec, dict):
+        upscale = fields(spec, ("scale", "steps", "denoise", "upscaler"))
+        if opts.get("backend") == "comfy":
+            method = upscale.get("upscaler") or "latent"
+            upscale["upscaler"] = comfy.METHODS.get(method, str(method).removeprefix("model:"))
+            if upscale.get("denoise"):
+                upscale.setdefault("steps", 15)
+        if upscale.get("denoise") == 0:
+            upscale.pop("steps", None)
+        params["upscale"] = upscale
+    controls = frame.get("controls", opts.get("controls"))
+    if isinstance(controls, list):
+        params["controls"] = [fields(c, ("kind", "model", "strength", "start", "end", "first", "hires", "detector"))
+                              for c in controls if isinstance(c, dict)]
+    return params
+
+
 def gallery_details(data):
     path = gallery_file(data["series"], data["file"], data.get("trash") is True)
     result = dict(prompt=picture_text(path))
@@ -2125,6 +2170,7 @@ def gallery_details(data):
     if frame is None:
         return result
     opts = queue["options"]
+    result["settings"] = recorded_settings(queue, frame)
     if not result["prompt"]:
         result["prompt"] = describe(with_quality(frame, opts.get("quality_prompt")))
     first = frame
@@ -2132,12 +2178,26 @@ def gallery_details(data):
         # The final frame already includes inherited, overridden and added adapters.
         result["hires_loras"] = recorded_loras(frame)
         first = frame.get("first_pass")
-        filename = frame.get("source_file")
-        if not first and isinstance(filename, str) and IMAGE_FILE.fullmatch(filename) and queue.get("source_series"):
+        ref = source_reference(queue)
+        if not isinstance(ref, dict):
+            ref = {}
+        filename = ref.get("file", frame.get("source_file"))
+        series = ref.get("series", queue.get("source_series"))
+        if series and isinstance(filename, str) and IMAGE_FILE.fullmatch(filename):
+            # The input came from a different job. Its sampler and step count may differ.
+            result["settings"].pop("steps", None)
             try:
-                first = saved_frame(series_queue(queue["source_series"]), filename)
+                source = series_queue(series)
+                original = saved_frame(source, filename)
+                if original:
+                    result["source_settings"] = recorded_settings(source, original)
+                    if original["prompt"] != frame["prompt"]:
+                        result["first_prompt"] = with_quality(original, source["options"].get("quality_prompt"))["prompt"]
+                    first = first or original
             except (ValueError, OSError):
-                first = None
+                pass
+        elif isinstance(first, dict) and isinstance(first.get("prompt"), str) and first["prompt"] != frame["prompt"]:
+            result["first_prompt"] = with_quality(first, opts.get("quality_prompt"))["prompt"]
     elif isinstance(opts.get("hires"), dict):
         # Built-in Upscale runs both passes with the same adapters, except resize-only.
         result["hires_loras"] = [] if opts["hires"].get("denoise") == 0 else recorded_loras(frame)
@@ -2357,7 +2417,7 @@ def upscale_queue(d):
                         enabled=True, scale=d["scale"], denoise=d["denoise"],
                         refine=d.get("refine"), upscaler=d.get("upscaler", "")))
     spec = opts["upscale"] = opts.pop("hires")
-    if spec["denoise"] <= 0 or spec.get("upscaler", "latent") not in comfy.METHODS:
+    if spec["denoise"] <= 0:
         raise ValueError("Проверьте апскейлер и Denoise. Denoise должен быть больше нуля.")
     if controls := frame.get("controls", base.get("controls")):
         opts["controls"] = controls
@@ -3135,6 +3195,8 @@ def command(action, d):
     if action == "/system/resources":
         from genesect_resources import monitor
         return monitor.sample()
+    if action=="/engine/upscalers":
+        return dict(methods=comfy.upscale_methods())
     if action=="/engine/info":
         info=comfy.info()
         info["checkpoints"]=[m for m in info["checkpoints"] if not Path(m).name.lower().startswith(("ltxv-","ltx-video-"))]
@@ -3231,10 +3293,6 @@ def command(action, d):
             return project_command(action, d)
     if action == "/loras":
         return lora_catalog()
-    if action == "/probe":
-        comfy.api("/system_stats")
-        return dict(max_side=2048,default_upscaler="Latent",
-                    upscalers=[dict(id=k,label=v) for k,v in comfy.METHODS.items()])
     with LOCK:
         if action == "/validate":
             cast, *_ = compile_scenes(d)
@@ -3352,6 +3410,9 @@ class Handler(BaseHTTPRequestHandler):
             page = page.replace("TOKEN_HERE", TOKEN).replace("THEME_HERE", interface_theme())
             page = page.replace("WAN5_NEGATIVE_HERE", html.escape(video.WAN5_NEGATIVE))
             page = page.replace("WAN5_CFG_HERE", str(video.WAN5_CFG))
+            page = page.replace("UPSCALERS_HERE", "".join(
+                f'<option value="{html.escape(key)}">{html.escape(label)}</option>'
+                for key, label in comfy.upscale_methods().items()))
             page = page.replace("VIDEO_PROFILES_HERE", "".join(
                 f'<option value="{key}" data-cfg="{p.get("cfg", "")}" data-steps="{p.get("steps", "")}">{html.escape(p["label"])}</option>'
                 for key, p in video.PROFILES.items()))

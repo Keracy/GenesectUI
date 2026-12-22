@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -13,7 +15,7 @@ from contextlib import contextmanager, suppress
 from urllib import error, parse, request
 
 SERVICES = {"civitai": "civitai.com", "hf": "huggingface.co"}
-TYPES = {"checkpoint": "Checkpoint", "lora": "LORA"}
+TYPES = {"checkpoint": "Checkpoint", "lora": "LORA", "upscaler": "Upscaler"}
 REPO = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}")
 MAX_JSON = 32 * 1024**2
 
@@ -266,8 +268,18 @@ def hf_format(path):
     return file_format(path)
 
 
-def hf_kind(path, tags):
-    return "lora" if "lora" in tags or "lora" in path.lower() or "adapter_model" in path.lower() else "checkpoint"
+def hf_kind(path, tags, repo):
+    name = (repo.split("/")[-1] + "/" + path).lower()
+    if "lora" in tags or "lora" in path.lower() or "adapter_model" in path.lower() or re.search(r"\blora\b", name):
+        return "lora"
+    if (path.lower().endswith((".safetensors", ".pth", ".pt"))
+            and not re.search(r"latent|diffusion|controlnet|(?:^|[-_ /])(?:vae|wan|ltx|unet|clip|flux|sdxl)[-_. /0-9]", name)
+            and not {"latent-upscaler", "video-super-resolution", "diffusers"}.intersection(tags)
+            and ({"upscaler", "upscaling", "esrgan"}.intersection(tags)
+                 or re.search(r"upscal|esrgan|ultrasharp|animesharp|remacri|real[-_]?cugan|swinir|(?:^|/)[248]x[-_ ]", name)
+                 or "super-resolution" in tags and path.lower().endswith((".pth", ".pt")))):
+        return "upscaler"
+    return "checkpoint"
 
 
 def hf_images(repo, revision, files):
@@ -294,10 +306,10 @@ def hf_item(model, data):
         return
     files = [s["rfilename"] for s in model.get("siblings", [])]
     fmt = data.get("format")
-    kinds = {hf_kind(p, tags) for p in files if (actual := hf_format(p)) and (not fmt or actual == fmt)}
+    kinds = {hf_kind(p, tags, repo) for p in files if (actual := hf_format(p)) and (not fmt or actual == fmt)}
     if not kinds or data["kind"] != "all" and data["kind"] not in kinds:
         return
-    kind = data["kind"] if data["kind"] != "all" else ("checkpoint" if "checkpoint" in kinds else "lora")
+    kind = data["kind"] if data["kind"] != "all" else next(k for k in ("upscaler","checkpoint","lora") if k in kinds)
     author, name = repo.split("/")
     base = next((t.split(":", 1)[1] for t in tags if t.startswith("base_model:") and "/" in t), "")
     cover = next(hf_images(repo, "main", files), "")
@@ -337,8 +349,12 @@ def search(provider, data, token):
             params[key] = value if key == "query" else value[1:]
         convert = civ_item
     else:
-        params.update(full="true", pipeline_tag="text-to-image", sort=SORTS[sort][1], direction=-1, limit=40)
+        params.update(full="true", sort=SORTS[sort][1], direction=-1, limit=40)
+        if kind != "upscaler" and (kind != "all" or not value):
+            params["pipeline_tag"] = "text-to-image"
         filters = ["lora"] if kind == "lora" else []
+        if kind == "upscaler" and not value:
+            params["search"] = "upscaler"
         if fmt in HF_FORMAT_TAGS:
             filters.append(HF_FORMAT_TAGS[fmt])
         if base:
@@ -384,7 +400,7 @@ def candidates(provider, kind, ident, token, fmt="", base="", nsfw=False):
         actual = hf_format(path)
         if not actual or (fmt and fmt != actual):
             continue
-        if hf_kind(path, model.get("tags", [])) != kind:
+        if hf_kind(path, model.get("tags", []), repo) != kind:
             continue
         lfs = f.get("lfs") or {}
         name = path.split("/")[-1]
@@ -404,8 +420,9 @@ def gallery(urls):
     return samples
 
 
-def filename(name):
-    if (not isinstance(name, str) or not re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,170}\.safetensors', name, re.I)
+def filename(name, kind=None):
+    if (not isinstance(name, str) or not re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,170}\.(?:safetensors|pth|pt)', name, re.I)
+            or kind != "upscaler" and not name.lower().endswith(".safetensors")
             or name.startswith(".") or name.strip() != name
             or re.fullmatch(r"CON|PRN|AUX|NUL|COM\d|LPT\d", name.split(".")[0].strip(), re.I)):
         raise ValueError("Неподдерживаемое имя файла модели.")
@@ -413,12 +430,41 @@ def filename(name):
 
 
 def import_destination(target):
-    if target not in ("image", "video", "checkpoint"):
+    if target not in ("image", "video", "checkpoint", "upscaler"):
         raise ValueError("Выберите тип модели.")
-    return ("checkpoint" if target == "checkpoint" else "lora"), target == "video"
+    return ("lora" if target in ("image", "video") else target), target == "video"
 
 
-def check_weights(path, kind):
+def verify_upscaler_weights(path, extension):
+    import torch
+    from spandrel import ImageModelDescriptor, ModelLoader
+    torch.set_num_threads(1)
+    if extension == ".safetensors":
+        from safetensors.torch import load_file
+        state = load_file(path, device="cpu")
+    else:
+        state = torch.load(path, map_location="cpu", weights_only=True)
+    if "state_dict" in state:
+        state = state["state_dict"]
+    if "module.layers.0.residual_group.blocks.0.norm1.weight" in state:
+        state = {k.removeprefix("module."): v for k, v in state.items()}
+    model = ModelLoader().load_from_state_dict(state)
+    if not isinstance(model, ImageModelDescriptor) or model.scale <= 1:
+        raise ValueError("Not a single image upscaler")
+
+
+def check_weights(path, kind, extension=""):
+    if kind == "upscaler":
+        # Keep PyTorch out of the desktop host. Never retry with unrestricted pickle loading.
+        try:
+            result = subprocess.run([sys.executable, "-I", "-B", __file__, "--check-upscaler", str(path), extension],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                    timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired):
+            raise ValueError("Не удалось запустить или завершить проверку апскейлера.") from None
+        if result.returncode:
+            raise ValueError("Не удалось прочитать апскейлер. Нужна поддерживаемая ComfyUI модель увеличения изображений.")
+        return
     from safetensors import safe_open
     try:
         with safe_open(str(path), framework="numpy") as sf:
@@ -439,9 +485,10 @@ def publish(temp, target):
 
 
 class Catalog:
-    def __init__(self, models, *, loras=None, checkpoints=None):
+    def __init__(self, models, *, loras=None, checkpoints=None, upscalers=None):
         self.models = Path(models)
         self.checkpoints = Path(checkpoints) if checkpoints else self.models / "checkpoints"
+        self.upscalers = Path(upscalers) if upscalers else self.models / "upscale_models"
         self.loras = Path(loras) if loras else self.models / "loras"
         self.lock = threading.Lock()
         self.offers = {}
@@ -452,6 +499,8 @@ class Catalog:
         self.worker = None
 
     def destination(self, kind, name, video=False):
+        if kind == "upscaler":
+            return self.upscalers / filename(name, kind)
         if kind == "checkpoint":
             return self.checkpoints / filename(name)
         folder = self.loras / "Video" if video else self.loras
@@ -459,6 +508,8 @@ class Catalog:
 
     def installed(self, kind, name, video=False):
         path = self.destination(kind, name, video)
+        if kind == "upscaler":
+            return path.exists() or (self.models / "upscale_models" / path.name).exists()
         # Older versions installed both kinds in ComfyUI's own model directories.
         legacy = (self.models / "checkpoints" / path.name if kind == "checkpoint" else
                   self.models / "loras" / path.relative_to(self.loras))
@@ -498,7 +549,7 @@ class Catalog:
                             raise ValueError("Файл передан не полностью.")
                         out.write(chunk)
                         remaining -= len(chunk)
-                check_weights(out.name, kind)
+                check_weights(out.name, kind, target.suffix.lower())
                 publish(out.name, target)
         except FileExistsError:
             raise ValueError("Файл с таким именем уже установлен.") from None
@@ -571,7 +622,9 @@ class Catalog:
             items, previews = [], []
             for item in candidates(provider, kind, data.get("id"), token, fmt, data.get("base", ""), data.get("nsfw") is True):
                 samples = item.pop("samples")
-                verified = (item["format"] == "SafeTensor" and item["size"] > 0
+                supported = item["format"] == "SafeTensor" or (
+                    kind == "upscaler" and item["name"].lower().endswith((".pth", ".pt", ".safetensors")))
+                verified = (supported and item["size"] > 0
                             and re.fullmatch("[0-9a-fA-F]{64}", item["sha"] or ""))
                 if not verified:
                     # A release without a checksum can still show examples, never issue a download ticket.
@@ -581,7 +634,7 @@ class Catalog:
                         previews.append(preview)
                     continue
                 try:
-                    filename(item["name"])
+                    filename(item["name"], kind)
                     checked_url(item["url"], SERVICES[provider])
                 except ValueError:
                     continue
@@ -643,7 +696,9 @@ class Catalog:
                     return
                 if digest.hexdigest() != item["sha"].lower():
                     raise ValueError("SHA-256 не совпадает. Файл не установлен.")
-                check_weights(out.name, kind)
+                with self.lock:
+                    self.state.update(message="Проверка модели")
+                check_weights(out.name, kind, target.suffix.lower())
                 with self.lock:
                     if self.stop.is_set():
                         return
@@ -662,4 +717,8 @@ class Catalog:
                     if self.stop.is_set():
                         phase, message = "cancelled", "Загрузка отменена."
                     self.state.update(phase=phase, message=message)
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--check-upscaler"]:
+    verify_upscaler_weights(*sys.argv[2:])
 

@@ -103,7 +103,7 @@ function bindModelDrop(view){
   const files=e.dataTransfer?.files;
   if(!files?.length)return;
   e.preventDefault();
-  const models=Array.from(files).filter(f=>/\.safetensors$/i.test(f.name));
+  const models=Array.from(files).filter(f=>/\.(safetensors|pth|pt)$/i.test(f.name));
   if(!models.length)return;
   e.stopPropagation();
   for(const el of view.document.querySelectorAll('.cnCard.dragging,#vidDrop.over,#tagDrop.over'))
@@ -119,9 +119,14 @@ const openModelImport=(()=>{
  let files,request,stopping;
  const size=bytes=>bytes>=2**30?(bytes/2**30).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ГиБ':
   (bytes/2**20).toLocaleString('ru-RU',{maximumFractionDigits:1})+' МиБ';
- const paths={checkpoint:'checkpoints',image:'LoRA',video:'LoRA / Video'};
+ const paths={checkpoint:'checkpoints',upscaler:'upscalers',image:'LoRA',video:'LoRA / Video'};
  $('loraImportIcon').append(icon('folder'));
  function render(errors=new Map()){
+  const onlyUpscale=files.every(file=>/\.pth?$/i.test(file.name));
+  if(onlyUpscale&&destination.value!=='upscaler'){
+   destination.value='upscaler';updateDestination();
+  }
+  for(const radio of destination)radio.disabled=onlyUpscale&&radio.value!=='upscaler';
   const total=files.reduce((sum,file)=>sum+file.size,0);
   $('loraImportName').textContent='Файлов: '+files.length+' · '+size(total);
   list.replaceChildren(...files.map(file=>{
@@ -214,7 +219,7 @@ const openModelImport=(()=>{
  dialog.oncancel=e=>{e.preventDefault();cancel.click()};
  return (dropped,ignored)=>{
   deciding=true;files=dropped;
-  destination.value=current?.mode===3?'video':'image';
+  destination.value=files.some(file=>/\.pth?$/i.test(file.name))?'upscaler':current?.mode===3?'video':'image';
   updateDestination();render();
   if(ignored)status.textContent='Пропущено файлов другого формата: '+ignored;
   dialog.showModal();
@@ -222,6 +227,7 @@ const openModelImport=(()=>{
  };
 })();
 bindModelDrop(window);
+window.addEventListener('focus',()=>current?.api?.modelsChanged('upscaler'));
 let willQueue=false,queueHeld=false;
 const panelWidths=PANEL_WIDTHS_HERE;
 const blockHeights=new Map();
@@ -767,6 +773,7 @@ function connect(frame,api){
  frame.addEventListener('keydown',studioShortcut,true);
  frame.addEventListener('pointerdown',()=>tabMenu.hidePopover(),true);
  return {first:t.first,get id(){return t.id},draft:t.draft,notify,icon,setTheme,active:()=>current===t&&t.api===api,
+  modelsChanged(target){for(const tab of tabs)tab.api?.modelsChanged(target)},
   changed:scheduleSession,blockHeights,saveSession,
   async ask(...args){
    const answer=await ask(...args);

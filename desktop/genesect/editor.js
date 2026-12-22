@@ -293,22 +293,6 @@ function refresh(){
  renderSize(true);
 }
 for(const id of ['batchMode','scale','w','h'])$(id).oninput=refresh;
-$('probe').onclick=async()=>{
- $('probe').disabled=true;
- $('info').textContent='Проверяю загруженную модель…';
- $('available').replaceChildren();
- try{
-  const c=await call('probe',connection());
-  const opts=(c.upscalers||[]).filter(o=>o.id).map(o=>{
-   const el=document.createElement('option');el.value=o.id;el.label=o.label||o.id;return el;
-  });
-  $('available').replaceChildren(...opts);
-  $('info').textContent='Доступно. '+(c.max_side?'Максимальная сторона — '+c.max_side+' px. ':'')+
-    (c.default_upscaler?'По умолчанию — '+c.default_upscaler+'. ':'')+
-    (opts.length?'Варианты — '+opts.map(o=>o.value).join(', ')+'.':'');
- }catch(e){$('info').textContent=e.message}
- finally{$('probe').disabled=false}
-};
 refresh();
 function values(ids){return Object.fromEntries(ids.map(id=>[id,$(id).value]))}
 const globalLoras=$('globalLoras');
@@ -866,11 +850,25 @@ function restoreEngine(data,{includeSampler=false}={}){
  if(data.checkpoint)selectItems('checkpoint',[data.checkpoint],data.checkpoint);
  if(data.scheduler)selectItems('scheduler',[data.scheduler],data.scheduler);
 }
+let upscaleRevision=0;
+async function refreshUpscalers(){
+ const revision=++upscaleRevision;
+ try{
+  const {methods}=await call('engine/upscalers');
+  if(revision!==upscaleRevision||!methods?.latent)return;
+  const entries=Object.entries(methods);
+  for(const field of document.querySelectorAll('select[data-upscaler]')){
+   if(field.options.length===entries.length&&entries.every(([key,label],i)=>
+    field.options[i].value===key&&field.options[i].text===label))continue;
+   const saved=field.value;
+   field.replaceChildren(...entries.map(([key,label])=>new Option(label,key)));
+   restoreField(field,saved);
+  }
+ }catch{ /* Keep the last known list if the desktop server is unavailable. */ }
+}
 async function refreshEngine(retries=0){
  const rev=++engineRev;
- $('available').replaceChildren();
- $('info').textContent='';
- $('upscaler').placeholder='Latent';
+ refreshUpscalers();
  $('steps').placeholder='28';$('guidance').placeholder='5';
  refresh();
  catalog=null;loadingLoras=false;lorasRev++;
@@ -882,7 +880,6 @@ async function refreshEngine(retries=0){
   selectItems('checkpoint',c.checkpoints,$('checkpoint').value);
   selectItems('sampler',c.samplers,$('sampler').value);
   selectItems('scheduler',c.schedulers,$('scheduler').value);
-  for(const [id,title] of Object.entries(c.methods))$('available').append(new Option(title,id));
   const ok=c.checkpoints.includes($('checkpoint').value)&&c.schedulers.includes($('scheduler').value)&&c.samplers.includes($('sampler').value);
   engineMsg(ok?'Подключено · '+c.device.replace(/^cuda:\d+ /,'').replace(/ : native$/,'')+' · 127.0.0.1:8188':'Проверьте доступность модели, сэмплера и Scheduler.',!ok);
   videoUI.ensureReady();
@@ -997,7 +994,7 @@ function bindProject(record){
 function applyProject(record){
  const form=record.form;
  restoreDrafts(form);
- for(const id of formFields)$(id).value=form[id]??'';
+ for(const id of formFields)restoreField($(id),form[id]??'');
  $('batchMode').value=form.batchMode||(form.enabled?'hires':'base');
  $('batchReplace').checked=!!form.batchReplace;
  $('batchOverride').value=form.batchOverride||'';
@@ -1282,7 +1279,7 @@ async function execute(action,single=false){
    promptTags.refresh('batchOverride');
    if(hs){
     $('scale').value=hs.scale;$('denoise').value=hs.denoise;
-    $('refine').value=hs.steps??'';$('upscaler').value=hs.upscaler??'';
+    $('refine').value=hs.steps??'';restoreField($('upscaler'),hs.upscaler??'');
    }
    refresh();
   }
@@ -1397,9 +1394,7 @@ function openUpscale(input,origin='preview'){
  for(const id of ['scale','denoise','refine'])$('upscale-'+id).value=parent.readPref('upscale-'+id,$(id).value);
  if(!$('upscale-denoise').validity.valid)$('upscale-denoise').value='0.25';
  const method=parent.readPref('upscale-upscaler',$('upscaler').value);
- const select=$('upscale-upscaler');
- select.value=method;
- if(!select.value)select.selectedIndex=0;
+ restoreField($('upscale-upscaler'),method);
  $('upscaleError').textContent='';
  showUpscaleItem(0);
  $('upscaleDialog').showModal();
@@ -1749,6 +1744,7 @@ function zoomFrame(scale,point){
 }
 function togglePanel(button,panel){
  panel.hidden=!panel.hidden;
+ if(panel===$('frameInfo')&&panel.hidden)setFrameDetails(false);
  button.setAttribute('aria-expanded',String(!panel.hidden));
  parent.remember('hidden.'+panel.id,panel.hidden);
  if(panel===$('filmstrip'))updateStrip();
@@ -1834,11 +1830,67 @@ function revealFrame(index){
  const bottom=gallery.getBoundingClientRect().bottom-8;
  if(box.top<top||box.bottom>bottom)gallery.scrollTop+=(box.top+box.bottom-top-bottom)/2;
 }
+function setFrameDetails(open){
+ $('frameDetails').hidden=!open;
+ $('frameDetailsToggle').setAttribute('aria-expanded',String(open));
+ $('frameInfo').scrollTop=0;
+}
+$('frameDetailsToggle').onclick=()=>setFrameDetails($('frameDetails').hidden);
+function renderFrameMeta(picture,item){
+ const panel=$('frameMeta');
+ panel.replaceChildren();
+ function group(title,entries){
+  const list=document.createElement('dl');
+  for(const [label,value,style] of entries){
+   if(value==null||value==='')continue;
+   const term=document.createElement('dt'),data=document.createElement('dd');
+   if(style)term.className=style;
+   term.textContent=label;data.textContent=value;list.append(term,data);
+  }
+  if(!list.childElementCount)return;
+  if(title){
+   const heading=document.createElement('h3');
+   heading.textContent=title;panel.append(heading);
+  }
+  panel.append(list);
+ }
+ function settings(title,s,extra=[],noLoras=false){
+  const size=typeof s.size==='string'?s.size.replace('x',' × '):null;
+  group(title,[...extra,['Режим',s.mode],['Чекпоинт',s.checkpoint||s.model,'modelName'],['Сэмплер',s.sampler],
+   ['Scheduler',s.scheduler],['Шаги',s.steps],['CFG',s.guidance],['Seed',s.seed],
+   [s.upscale?'До Upscale':'Разрешение',size],['LoRA',noLoras?'Нет':null],
+   ['Персонажи',s.cast],['Сцена',s.scene],['Окружение',s.environment]]);
+  const u=s.upscale;
+  if(u)group('Upscale',[['Метод',u.upscaler],['Масштаб',u.scale!=null?'× '+u.scale:null],['Шаги',u.steps],['Denoise',u.denoise]]);
+  for(const c of s.controls||[]){
+   const passes=[c.first&&'Первый',c.hires&&'Upscale'].filter(Boolean).join(', ');
+   group('ControlNet',[['Набор',s.control_set],['Тип',c.kind],['Модель',c.model,'modelName'],['Детектор',c.detector],
+    ['Проход',passes],['Сила',c.strength],['Диапазон',c.start!=null&&c.end!=null?c.start+'–'+c.end+'%':null]]);
+  }
+ }
+ const seed=picture.file.split('.')[0].split('_')[1];
+ const actual=frame.naturalWidth?frame.naturalWidth+' × '+frame.naturalHeight:null;
+ const s=item?.settings||{seed};
+ const extra=[['Создан',frameDate(picture)]];
+ if(frame.naturalWidth+'x'+frame.naturalHeight!==s.size||s.upscale)extra.push(['Размер кадра',actual]);
+ const noLoras=item?.first_loras?.length===0&&(!Object.hasOwn(item,'hires_loras')||item.hires_loras?.length===0);
+ settings('',s,extra,noLoras);
+ if(item?.source_settings)settings('Исходный кадр',item.source_settings);
+ if(item&&!item.settings){
+  const note=document.createElement('p');
+  note.textContent='Параметры генерации не сохранились.';panel.append(note);
+ }
+}
 function renderFrameLoras(item){
  const panel=$('frameLoras');
  panel.replaceChildren();
+ if(item.first_prompt){
+  const group=document.createElement('div'),heading=document.createElement('h3'),prompt=document.createElement('p');
+  heading.textContent='Промпт первого прохода';prompt.textContent=item.first_prompt;
+  group.append(heading,prompt);panel.append(group);
+ }
  for(const [key,title] of [['first_loras','LoRA первого прохода'],['hires_loras','LoRA для Upscale']]){
-  if(!Object.hasOwn(item,key))continue;
+  if(!Object.hasOwn(item,key)||item[key]?.length===0)continue;
   const entries=item[key],group=document.createElement('div'),heading=document.createElement('h3');
   heading.textContent=title;group.append(heading);
   if(entries?.length){
@@ -1851,12 +1903,11 @@ function renderFrameLoras(item){
    group.append(list);
   }else{
    const note=document.createElement('p');
-   note.textContent=entries===null?'Нет данных о LoRA':'Без LoRA';
+   note.textContent='Нет данных о LoRA';
    group.append(note);
   }
   panel.append(group);
  }
- if(!panel.childElementCount)panel.textContent='Сведения о LoRA не сохранились.';
  if(item.references?.length){
   const group=document.createElement('div'),heading=document.createElement('h3'),list=document.createElement('div');
   heading.textContent='Референсы ControlNet';list.className='frameRefs';
@@ -1874,20 +1925,21 @@ async function viewFrame(index){
  currentIndex=index;
  const picture=pictures[index],id=++detailVersion;
  lastViewed=frameKey(picture);
- const [,seed]=picture.file.split('.')[0].split('_');
- $('frameMeta').textContent='Seed '+seed;
- $('frameSeries').textContent=frameDate(picture);
+ $('frameMeta').replaceChildren();
  $('frameActions').replaceChildren(...pictureActions(picture,false));
  $('framePosition').textContent=(index+1)+' / '+pictures.length;
  $('frameBack').hidden=$('frameNext').hidden=pictures.length<2;
  frameMessage('');$('frameLoras').replaceChildren();$('framePrompt').textContent='';$('copyPrompt').disabled=true;
  promptTags.refresh('framePrompt');
+ let item;
+ frame.onload=()=>{if(id===detailVersion)renderFrameMeta(picture,item)};
  frame.alt='Кадр '+picture.number;frame.src=pictureUrl(picture);
  if(!$('detail').open)$('detail').showModal();
  zoomFrame(1);$('frameInfo').scrollTop=0;updateStrip();placeUndo();
  try{
-  const item=await call('picture',picture);
+  item=await call('picture',picture);
   if(id!==detailVersion)return;
+  renderFrameMeta(picture,item);
   renderFrameLoras(item);
   $('framePrompt').textContent=item.prompt||'Файл промпта не найден.';
   promptTags.refresh('framePrompt');
@@ -1944,6 +1996,7 @@ $('detail').onkeydown=event=>{
  }
 };
 $('detail').onclose=()=>{
+ setFrameDetails(false);frame.onload=null;
  ++detailVersion;frame.removeAttribute('src');$('filmstrip').replaceChildren();
  drag=swipe=null;placeUndo();
  revealFrame(pictures.findIndex(p=>frameKey(p)===lastViewed));
@@ -3250,7 +3303,6 @@ function updateManualMode(){
  const mode=$('plainMode').value;
  renderSize(true);
  updateProcessing(mode,$('plainHigh'),$('plainExtra'),$('plainDenoise'));
- $('plainUpscaler').placeholder='Latent';
 }
 const plainPartIds=['plainBase','plainCharacter','plainScene'];
 const plainBlocks=[...plainPartIds,'plainEnvironment'];
@@ -3370,7 +3422,7 @@ function fillManual(recipe,picture){
  const form=$('plainForm');
  form.reset();
  for(const name of recipeSettings){
-  if(recipe[name]!=null)form.elements.namedItem(name).value=recipe[name];
+  restoreField(form.elements.namedItem(name),recipe[name]);
  }
  initLoras(plainHiresLoras,recipe.hires_loras||[]);
  plainHiresLoras.querySelector('details').open=!!recipe.hires_loras?.length;
@@ -3606,7 +3658,6 @@ function updateLabMode(){
  $('labHigh').disabled=$('labHigh').hidden=mode==='base';
  $('labExtra').hidden=only||mode!=='upscale';
  $('labDenoise').min=mode==='upscale'?'0.01':'0';
- $('labUpscaler').placeholder='Latent';
  describeSize($('labW').valueAsNumber,$('labH').valueAsNumber,$('labDims'),'lab');
 }
 function labSummary(){
@@ -3683,7 +3734,7 @@ function fillLab(recipe,picture,only=false){
  const form=$('labForm');
  for(const name of ['prompt','negative',...recipeSettings]){
   const field=form.elements.namedItem(name);
-  field.value=recipe[name]??(name==='mode'?'base':field.defaultValue);
+  restoreField(field,recipe[name]??(name==='mode'?'base':field.defaultValue??''));
  }
  cnReset(recipe.controls,true);
  initLoras(labHiresLoras,recipe.hires_loras||[]);
