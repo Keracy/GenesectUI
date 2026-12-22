@@ -1,4 +1,4 @@
-"""Build a Genesect release locally. Push only named artifacts to the public repository."""
+"""Build locally, then publish the source snapshot, release assets and signed feed."""
 import argparse
 import base64
 import datetime
@@ -23,7 +23,8 @@ import release_sources as sources
 
 KEY = Path(os.environ["LOCALAPPDATA"]) / "GenesectRelease/Keracy-genesect-releases.dpapi"
 TOOL = DESKTOP / "dist/ReleaseSignature.exe"
-REPO = "Keracy/genesect-releases"
+REPO = sources.PUBLIC_REPO
+UPDATE_ID = "Keracy/genesect-releases"
 GH = DESKTOP / ".tools/github/bin/gh.exe"
 if not GH.exists():
     GH = shutil.which("gh") or "gh"
@@ -90,7 +91,7 @@ def publish(out, config, release, assets):
     if gh("api","user","--jq",".login",capture=True).strip().lower()!="keracy":
         raise RuntimeError("Войдите в GitHub под Keracy.")
     channel, v = release["channel"], release["version"]
-    if config["repository"] != REPO:
+    if config["repository"] != UPDATE_ID or updates.download_repo(config) != REPO:
         raise ValueError("Проверьте адрес репозитория.")
     verify_assets(out,release,assets)
     tags = json.loads(gh("release","list","-R",REPO,"--limit","1000","--json","tagName",capture=True))
@@ -116,7 +117,7 @@ def publish(out, config, release, assets):
     if "v"+v in existing:
         raise ValueError("Тег уже существует. Проверьте релиз на GitHub.")
     sources.publish(release, gh, GH)
-    gh("release","create","v"+v,*assets,"-R",REPO,"--title","Genesect "+v,
+    gh("release","create","v"+v,*assets,"-R",REPO,"--verify-tag","--title","Genesect "+v,
        "--notes-file",out/"notes.txt","--prerelease" if channel=="beta" else "--latest")
     if "updates" not in existing:
         gh("release","create","updates",feed_path,"-R",REPO,"--prerelease","--latest=false",
@@ -127,7 +128,7 @@ def publish(out, config, release, assets):
 
 def confirm(args, v):
     return not args.local and (args.publish or input(
-        f"Отправить исходники в {sources.REPO} (приватный) и опубликовать v{v} в {REPO}? Введите YES > "
+        f"Сохранить версию в {sources.REPO} и публично выложить исходники и пакеты v{v} в {REPO}? Введите YES > "
     ).strip() == "YES")
 
 
@@ -169,7 +170,7 @@ def main():
     if not notes or len(notes)>4000:
         raise ValueError("Нужно описание до 4000 символов.")
     config = updates.read_json(DESKTOP/"update.json")
-    if not KEY.is_file() or config["repository"]!=REPO:
+    if not KEY.is_file() or config["repository"]!=UPDATE_ID or updates.download_repo(config)!=REPO:
         raise ValueError("Не найден локальный ключ подписи или неверный адрес репозитория.")
     channel = "beta" if "-beta." in v else "stable"
     out = HERE/"out"/("v"+v)
@@ -193,7 +194,7 @@ def main():
     finally:
         test_exe.unlink(missing_ok=True)
     assets = [out/"app.zip"]
-    release = dict(schema=1,repository=REPO,channel=channel,version=v,date=datetime.date.today().isoformat(),
+    release = dict(schema=1,repository=UPDATE_ID,channel=channel,version=v,date=datetime.date.today().isoformat(),
                    notes=notes,history=[],runtime=config["runtime"],app=package(assets[0],"app",v))
     if args.runtime:
         assets.append(out/"runtime.zip")

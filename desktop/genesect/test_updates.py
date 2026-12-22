@@ -45,6 +45,14 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 u.version(bad)
 
+    def test_renamed_repo_keeps_signed_identity(self):
+        self.assertEqual(u.download_repo(self.config), "owner/updates")
+        self.config["download_repository"] = "owner/renamed"
+        with patch.object(u, "open_asset", return_value=io.BytesIO(b"{}")) as fetch, \
+                patch.object(u, "verify", return_value=self.stable):
+            self.assertEqual(u.fetch_feed(self.config, "stable", None)["repository"], "owner/updates")
+            fetch.assert_called_once_with("owner/renamed", "updates", "stable.json")
+
     def test_rollback_restores_replaced_and_removes_new_files(self):
         work = self.root/".genesect-updates/stage-test"
         (work/"new/desktop/dist").mkdir(parents=True)

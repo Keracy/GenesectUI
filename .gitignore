@@ -1,6 +1,8 @@
 # Track only source and packaging definitions from this portable installation.
 /*
 !/.gitignore
+!/README.md
+!/assets/
 !/Release.cmd
 !/Genesect-Dev.cmd
 !/ComfyUI-Backend.cmd

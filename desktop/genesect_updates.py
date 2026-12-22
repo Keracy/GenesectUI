@@ -81,6 +81,12 @@ def verify(envelope, config, tool):
     return release
 
 
+def download_repo(config):
+    # Older clients compare "repository" in both the signed feed and app.zip.
+    # Keep that identity stable when the GitHub project is renamed.
+    return config.get("download_repository", config["repository"])
+
+
 def open_asset(repo, tag, name):
     url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
     req = request.Request(url, headers={"User-Agent": "Genesect-Updater", "Cache-Control":"no-cache"})
@@ -96,7 +102,7 @@ def fetch_feed(config, channel, tool):
     if channel not in CHANNELS:
         raise ValueError("Неизвестный канал.")
     try:
-        with open_asset(config["repository"], "updates", channel+".json") as stream:
+        with open_asset(download_repo(config), "updates", channel+".json") as stream:
             raw = stream.read(512*1024+1)
     except error.HTTPError as ex:
         if ex.code == 404:
@@ -328,7 +334,7 @@ class Updater:
             stage.mkdir()
             for kind, package in required_packages(self.config,self.release):
                 path = work / (kind+".zip")
-                download(self.config["repository"], kind, package, path, progress)
+                download(download_repo(self.config), kind, package, path, progress)
                 unpack(path, stage, kind)
                 path.unlink()
             next_config = read_json(stage / "desktop/dist/update.json")
