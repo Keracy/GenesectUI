@@ -83,7 +83,7 @@ body{--field-gap:8px}
  #plainReset span{display:none}
 }
 @container (max-width:265px){#plainView svg{display:none}}
-#workspace #plainForm.simplePrompt #plainPromptBlock{margin-top:0}
+#workspace #plainForm.simplePrompt #plainBasePromptBlock{margin-top:0}
 #workspace #plainForm.simplePrompt #plainPrompt:not(.sized){height:294px}
 #workspace #plainForm.simplePrompt #plainNegBlock{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
 #workspace #plainForm.simplePrompt #plainNegBlock.folded>.blockHead>:is(.promptViewSwitch,.improvePrompt){display:none}
@@ -92,6 +92,21 @@ body{--field-gap:8px}
 #workspace #plainControl.folded h2{flex:1;font-size:14px}
 #workspace #plainControl.folded #cnSummary{margin-left:auto;font-size:13px;font-weight:400;color:var(--muted)}
 #workspace #plainControl.folded .checkLine{display:none}
+#workspace #plainReferences h2{flex:1;margin:0;font-size:14px}
+#workspace #plainReferences .checkLine{flex:none;margin:0 0 0 auto;cursor:pointer}
+#plainReferences :is(small,p,#refStatus){color:var(--muted);font:13px/1.45 var(--ui)}
+#plainReferences p{margin:8px 0}
+#plainReferences #refError{color:var(--danger)}
+#plainReferences #refError:empty{display:none}
+#plainReferences .refItem{display:grid;grid-template-columns:clamp(72px,24%,112px) minmax(0,1fr);gap:12px;align-items:center;margin:12px 0}
+#plainReferences .refItem img{width:100%;height:100px;border-radius:8px;background:var(--field);object-fit:contain}
+#plainReferences .refItem .row{gap:12px;margin:4px 0 0}
+#plainReferences .refItem .link{padding:3px 0;min-height:26px}
+#plainReferences #refAdd{width:100%;min-height:42px;border:1px dashed var(--edge);margin-top:4px}
+#plainReferences.dragging #refAdd{border-color:var(--accent);background:var(--tint)}
+#plainReferences .refWeight{display:flex;align-items:center;gap:12px;margin:12px 0}
+#plainReferences .refWeight input{flex:1;min-width:0;margin:0;padding:0;accent-color:var(--accent);appearance:auto;background:none;border:0;height:22px}
+#plainReferences output{font-variant-numeric:tabular-nums}
 #plainTransfer{width:min(440px,94vw);padding:22px;color:var(--text);background:var(--panel);border:1px solid var(--edge);border-radius:14px}
 #plainTransfer h2{font-size:17px}
 #plainTransfer p,#plainTransfer small{color:var(--sub);font:13px/1.45 var(--ui)}
@@ -110,7 +125,7 @@ body{--field-gap:8px}
  &::before{position:absolute;left:13px;top:50%;margin:-4.5px 0 0 -4.5px}
 }
 #plainLoras .loraList{padding-top:12px}
-#workspace :is(#plainControl,#labControl,#labOptions):not(.folded)>.blockHead{
+#workspace :is(#plainControl,#plainReferences,#labControl,#labOptions):not(.folded)>.blockHead{
  --row-top:9px;--row-bottom:9px;margin-block:-3px calc(9px + var(--field-gap))
 }
 /* The highlight stays inside the header's own box, including when folded. */
@@ -401,4 +416,28 @@ body[data-mode="1"] main #settings #railDock.sized{max-height:max(52px,100dvh - 
 @media(max-width:960px){
  #settings>.heightGrip{display:none}
  body main #settings #railDock.sized{height:auto;max-height:none}
+}
+
+.saveHelp{color:var(--muted);font-size:13px;line-height:1.45;margin:12px 0 0}
+#launchActions{display:contents}
+#compactSettings{display:none}
+@media(max-width:960px){
+ html{scroll-padding-bottom:76px}
+ body:not(.viewOnly) main{padding-bottom:72px}
+ body:not(.viewOnly) main #settings{display:flex}
+ body:not(.viewOnly) #launchActions{
+   position:fixed;inset:auto 0 0;z-index:12;display:flex;align-items:center;gap:10px;
+   background:var(--bar);border-top:1px solid var(--line);padding:10px var(--pad) max(10px,env(safe-area-inset-bottom));
+ }
+ #compactSettings{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:110px}
+ #compactSettings[aria-expanded=true]{background:var(--tint);color:var(--accent)}
+ #launchActions #enqueue{flex:1;min-width:0;width:auto}
+ body.dockedSettings:not(.viewOnly) main #settings{
+   position:fixed;inset:auto 0 65px;z-index:11;display:block;max-height:calc(100dvh - 112px);
+   overflow-y:auto;overscroll-behavior:contain;scroll-padding-top:60px;
+   box-shadow:0 -8px 26px #0003;border-top:1px solid var(--line)
+ }
+ body.dockedSettings main #settings :is(#railScroll,#railDock){overflow:visible;max-height:none;height:auto}
+ body.dockedSettings #settingsHead{top:0}
+ body:not(.viewOnly) #showSettings{display:none!important}
 }

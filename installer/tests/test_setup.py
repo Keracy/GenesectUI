@@ -365,31 +365,53 @@ class InstallerTest(unittest.TestCase):
     def test_anima_bundles_share_encoder_and_vae(self):
         files = setup.select_files('amd', ['base','turbo'])[1]
         self.assertEqual(len(files), 4)
-        self.assertEqual({Path(i['path']).name for i in files},
-                         {*comfy.ANIMA, comfy.ANIMA_CLIP, comfy.ANIMA_VAE})
-        for key, name in zip(('turbo', 'base'), comfy.ANIMA):
-            settings = setup.initial_engine(setup.select_files('nvidia',[key])[1])
-            self.assertEqual(settings, dict(checkpoint=name, sampler='euler', scheduler='simple'))
-        self.assertEqual(setup.initial_engine(setup.select_files('amd',['wai','base'])[1])['checkpoint'], comfy.DEFAULT)
+        expected = {Path(setup.CAT["files"][k]["path"]).name for k in ("turbo", "base", "encoder", "vae")}
+        self.assertEqual({Path(i["path"]).name for i in files}, expected)
+        for key in ("turbo", "base", "aesthetic", "moss"):
+            batch = setup.select_files("nvidia", [key])[1]
+            self.assertEqual(len(batch), 3)
+            self.assertEqual({Path(i["path"]).parent.name for i in batch}, {"checkpoints", "text_encoders", "vae"})
+            settings = setup.initial_engine(batch)
+            self.assertEqual(settings["checkpoint"], Path(batch[0]["path"]).name)
+            self.assertEqual(settings["scheduler"], "simple")
+            self.assertEqual(settings["sampler"], "er_sde" if key in ("base","moss") else "euler")
+        self.assertEqual(setup.initial_engine(setup.select_files("amd", ["wai","base"])[1])["checkpoint"], comfy.DEFAULT)
 
-    def test_anima_graph_and_sdxl(self):
-        loaders = dict(UNETLoader=list(comfy.ANIMA), CLIPLoader=[comfy.ANIMA_CLIP],
-                       VAELoader=[comfy.ANIMA_VAE], CheckpointLoaderSimple=[comfy.DEFAULT])
-        p = dict(size='1024x1024', sampler='euler', scheduler='simple', seed=1, prompt='test')
-        with patch.object(comfy,'choices',side_effect=lambda node,key: loaders[node]):
-            for name in comfy.ANIMA:
-                p['checkpoint'] = name
-                graph, _ = comfy.build(p, 'test', None, {})
-                self.assertEqual(graph['base']['inputs']['unet_name'], name)
-                self.assertEqual(graph['pos']['inputs']['clip'], ['encoder',0])
-                self.assertEqual(graph['decode']['inputs']['vae'], ['vae',0])
-                with self.assertRaisesRegex(ValueError,'SDXL'):
-                    comfy.build(dict(p,controls=[{'model':'xinsir-depth-sdxl.safetensors'}]), 'test', None, {})
-            loaders['VAELoader'] = []
-            self.assertEqual(comfy.anima_models(), [])
-            graph, _ = comfy.build(dict(p, checkpoint=comfy.DEFAULT), 'test', None, {})
-            self.assertEqual(graph['base']['class_type'],'CheckpointLoaderSimple')
+    def test_existing_anima_paths_are_reused(self):
+        for key, directory in [("base","diffusion_models"), ("encoder","text_encoders"), ("vae","vae")]:
+            item = setup.CAT["files"][key]
+            legacy = self.root / "Backend/ComfyUI/models" / directory / Path(item["path"]).name
+            legacy.parent.mkdir(parents=True)
+            legacy.touch()
+            self.assertEqual(setup.model_path(self.root, item), legacy)
 
+    def test_manifest_excludes_stale_modules_and_detects_changes(self):
+        import build
+
+        dist = self.root / "desktop/dist"
+        (dist / "genesect").mkdir(parents=True)
+        files = ["genesect_server.py", "genesect/index.html", "update.json"]
+        for name in [*files, "genesect/stale.js"]:
+            (dist / name).write_bytes(b"new")
+        manifest = {name: hashlib.sha256(b"new").hexdigest() for name in files}
+        (dist / "build-manifest.json").write_text(json.dumps(manifest))
+        with patch.object(build, "ROOT", self.root):
+            self.assertNotIn("desktop/dist/genesect/stale.js", set(build.application()))
+            (dist / files[0]).write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                list(build.application())
+
+    def test_application_packages_editor_dependencies(self):
+        import build
+
+        payload = set(build.application())
+        self.assertIn("desktop/dist/genesect_contracts.py", payload)
+        modules = (build.ROOT / "desktop/genesect/editor").glob("*.js")
+        for module in modules:
+            self.assertIn("desktop/dist/genesect/editor/" + module.name, payload)
+        self.assertFalse(any(path.startswith("desktop/tests/") for path in payload))
+
+    @unittest.skipUnless((setup.HERE / 'out/Genesect-Setup.exe').is_file(), "Requires a built installer")
     def test_runtime_payload(self):
         with ZipFile(setup.HERE / 'out/Genesect-Setup.exe') as exe, \
                 exe.open('runtime.zip') as stream, ZipFile(stream) as archive:

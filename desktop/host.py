@@ -28,7 +28,8 @@ def update_busy():
 
 def busy():
     with api.LOCK:
-        return bool(api.task_running() or api.unfinished() or api.WAITING or api.MODEL_CATALOG.active())
+        return bool(api.SUBMISSIONS.locked() or api.task_running() or api.unfinished()
+                    or api.JOBS.waiting or api.MODEL_CATALOG.active())
 
 
 class Handler(api.Handler):
@@ -100,7 +101,8 @@ def ensure_model_paths(root):
     import yaml
 
     home = root / "Backend" / "ComfyUI"
-    folders = {"checkpoints": "checkpoints", "upscale_models": "upscalers"}
+    folders = {"checkpoints": "checkpoints", "upscale_models": "upscalers", "loras": "References",
+               "diffusion_models": "checkpoints", "text_encoders": "text_encoders", "vae": "vae"}
     for folder in folders.values():
         (root / "AI_Models" / folder).mkdir(parents=True, exist_ok=True)
     path = home / "extra_model_paths.yaml"
@@ -147,8 +149,7 @@ def start_engine():
         return subprocess.Popen([
             sys.executable, "-s", "ComfyUI/main.py", "--windows-standalone-build",
             "--disable-auto-launch", "--listen", "127.0.0.1", "--port", str(api.comfy.PORT),
-            "--offline", "--disable-metadata", "--cache-none", "--disable-async-offload",
-            "--disable-pinned-memory", "--reserve-vram", "2"
+            "--offline", "--disable-metadata", *api.gpu_options()
         ], cwd=backend, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
            creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -175,7 +176,7 @@ def release_engine(process):
 def main():
     # On Windows the first NumPy import can block behind watch_parent's stdin
     # read. SafeTensors needs it when inspecting a LoRA in a request thread.
-    import numpy
+    import numpy  # noqa: F401
 
     api.DEV = DEV
     api.DESKTOP = True
@@ -185,6 +186,7 @@ def main():
         api.video.OUTPUT = api.ROOT / "video"
         api.comfy.PORT = 0
     (ROOT / "logs").mkdir(exist_ok=True)
+    api.diagnostics.configure(ROOT / "logs")
     engine = None
     with api.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         if SMOKE:

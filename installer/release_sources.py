@@ -37,7 +37,9 @@ def main_head():
 
 def check_path(name):
     path = Path(name)
-    if name == ".gitignore" or re.fullmatch(r"assets/[a-z0-9-]+\.(png|jpg|svg)", name):
+    if name in (".gitignore", ".editorconfig", ".github/workflows/check.yml"):
+        return
+    if re.fullmatch(r"assets/[a-z0-9-]+\.(png|jpg|svg)", name):
         return
     if re.fullmatch(r"desktop/genesect/styles/[a-z0-9-]+\.webp", name):
         return

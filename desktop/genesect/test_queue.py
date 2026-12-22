@@ -1,4 +1,5 @@
 """Isolated queue tests. No ComfyUI server or project data required."""
+from concurrent.futures import ThreadPoolExecutor
 import struct
 import zlib
 import tempfile
@@ -9,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import genesect_server as app
+import genesect_contracts as contracts
 from comfy_backend import render as real_render
 
 
@@ -64,11 +66,9 @@ class QueueTest(unittest.TestCase):
         self.gate.set()
         for target, name, value in [
             (app, "ROOT", Path(temp.name)),
-            (app, "STATE", dict(busy=False, done=0, total=0)),
-            (app, "TASK", {}), (app, "WAITING", []), (app, "RESULTS", {}),
-            (app, "QUEUE", dict(hold=False, error="")),
-            (app, "plan", []), (app, "last_image", None), (app, "folder", None),
+            (app, "JOBS", app.GenerationQueue()), (app, "RESULTS", {}),
             (app.comfy, "choices", lambda *_: ["euler_ancestral", "second"]),
+            (app.comfy, "catalog", lambda: {k:k + "_sdxl.safetensors" for k in ("adapter", "base", "detail", "style")}),
             (app.comfy, "render", self.fake_render),
             (app.video, "render", self.fake_video),
             (app.video, "catalog", lambda: {"ltx2b": {"missing": [], "label": "test"}}),
@@ -104,6 +104,24 @@ class QueueTest(unittest.TestCase):
     def submit(self, prompt, **kwargs):
         data = dict(w=1024, h=1024, prompt=prompt, tab_id=prompt, sampler="euler_ancestral")
         return app.command("/manual/start", {**data, **kwargs})
+
+    def test_queue_contracts_keep_private_payloads_out_of_snapshots(self):
+        app.command("/queue/hold", dict(hold=True))
+        self.submit("garden")
+        app.command("/video/start", dict(mode="text", profile="ltx2b", size="768x512",
+                                         frames=9, fps=8, prompt="waves"))
+        image, video = app.JOBS.waiting
+        self.assertEqual(set(video), contracts.VideoJob.__required_keys__)
+        self.assertEqual(set(image), contracts.ImageJob.__required_keys__)
+        self.assertLessEqual(contracts.ImagePlan.__required_keys__, image["data"].keys())
+        self.assertLessEqual(contracts.GenerationOptions.__required_keys__, image["data"]["options"].keys())
+        self.assertLessEqual(contracts.FramePlan.__required_keys__, image["data"]["images"][0].keys())
+        snapshot = app.task_snapshot()
+        self.assertEqual(set(snapshot), contracts.TaskSnapshot.__required_keys__)
+        self.assertEqual(set(snapshot["queue"]), contracts.QueueSnapshot.__required_keys__)
+        for entry in snapshot["queue"]["waiting"]:
+            self.assertEqual(set(entry), contracts.JobInfo.__required_keys__)
+        self.assertEqual(set(app.frame_ref(Path("folder/frame.png"))), contracts.FrameRef.__required_keys__)
 
     def test_default_prompt_does_not_change_submissions_or_repeats(self):
         app.command("/layout/preferences", dict(changes={"qualityPrompt": "  best quality, highres, "}))
@@ -187,23 +205,24 @@ class QueueTest(unittest.TestCase):
         with patch.object(app, "verify_upscale"):
             job = app.command("/start", data)["task"]["accepted"]
             self.wait_idle()
-            self.assertEqual(app.STATE["done"], 1)
+            self.assertEqual(app.JOBS.series["done"], 1)
             self.assertEqual(len(self.calls), 2)
             self.assertIn("garden", self.calls[0][0])
             self.assertEqual(self.calls[1][0], "fine lines")
-            for row in app.plan:
+            for row in app.JOBS.plan:
                 self.assertEqual(row["size"], "768x1024")
                 self.assertEqual(row["guidance"], 3.5)
                 self.assertEqual(row["first_pass"]["loras"], [dict(id="base", weight=.7)])
                 self.assertEqual(row["loras"], [dict(id="detail", weight=.5)])
-            draft = app.draft_from_series(app.folder.name)
+            draft = app.draft_from_series(app.JOBS.folder.name)
             self.assertEqual(draft["batchMode"], "upscale")
+            self.assertEqual(draft["engine"], app.comfy.settings(app.JOBS.series["options"]))
             self.assertEqual(draft["seed"], "4294967295")
             self.assertEqual(draft["batchOverride"], "fine lines")
             self.assertTrue(draft["batchReplace"])
             app.command("/queue/resume", job)
             self.wait_idle()
-            self.assertEqual(app.STATE["done"], 2)
+            self.assertEqual(app.JOBS.series["done"], 2)
             self.assertEqual(len(self.calls), 4)
 
     def test_randomizer_project_migrates_old_upscale_switch(self):
@@ -231,14 +250,15 @@ class QueueTest(unittest.TestCase):
 
     def test_manual_prompt_parts_survive_repeat(self):
         parts = ["ink, ", "Ada, red hair", "garden"]
-        prompt = "ink, Ada, red hair, garden, rain"
-        self.submit(prompt, tab_id="manual", prompt_parts=parts, environment="rain", count=2)
+        prompt = "highres, ink, Ada, red hair, garden, rain"
+        self.submit(prompt, tab_id="manual", base_prompt="highres", prompt_parts=parts, environment="rain", count=2)
         self.wait_idle()
         frames = app.command("/studio/frames", dict(tab_id="manual"))["frames"]
         self.assertEqual(len(frames), 2)
         for frame in frames:
             recipe = app.frame_recipe(frame)
             self.assertEqual(recipe["prompt"], prompt)
+            self.assertEqual(recipe["base_prompt"], "highres")
             self.assertEqual(recipe["prompt_parts"], parts)
             self.assertEqual(recipe["environment"], "rain")
 
@@ -264,7 +284,7 @@ class QueueTest(unittest.TestCase):
         self.submit("second", sampler="second", count=2)
         app.command("/video/start", dict(mode="text", profile="ltx2b", size="768x512",
                                          frames=9, fps=8, prompt="third", tab_id="video"))
-        self.assertEqual(len(app.WAITING), 2)
+        self.assertEqual(len(app.JOBS.waiting), 2)
         self.gate.set()
         self.wait_idle()
         self.assertEqual(self.calls, [("first","euler_ancestral"),("second","second"),
@@ -337,7 +357,7 @@ class QueueTest(unittest.TestCase):
         self.submit("second", start_if_empty=True)
         self.gate.set()
         self.wait_idle()
-        self.assertTrue(app.QUEUE["hold"])
+        self.assertTrue(app.JOBS.hold)
         self.submit("third", start_if_empty=True)
         self.assertEqual([name for name, _ in self.calls], ["first"])
         app.command("/queue/hold", dict(hold=False))
@@ -348,10 +368,10 @@ class QueueTest(unittest.TestCase):
         job = app.command("/start", dict(template="series", count=3, w=1024, h=1024,
                                         single=True, sampler="second"))["task"]["accepted"]
         self.wait_idle()
-        original = app.folder
+        original = app.JOBS.folder
         self.submit("next")
         self.assertTrue(app.queue_snapshot()["paused"])
-        self.assertEqual(app.STATE["done"], 1)
+        self.assertEqual(app.JOBS.series["done"], 1)
         with self.assertRaises(ValueError):
             app.command("/queue/discard", dict(id="stale"))
         app.command("/queue/resume", job)
@@ -371,7 +391,7 @@ class QueueTest(unittest.TestCase):
             job = app.command("/start", dict(template="series", count=4, w=1024, h=1024,
                                              sampler="second"))["task"]["accepted"]
             self.assertTrue(started.wait(3))
-            original = app.folder
+            original = app.JOBS.folder
             self.submit("another")
             app.command("/pause", dict(job_id=job["id"]))
             snap = app.command("/queue/cancel", job)
@@ -379,10 +399,10 @@ class QueueTest(unittest.TestCase):
             self.wait_idle()
         self.assertEqual(self.calls, [("series","second"),("another","euler_ancestral")])
         self.assertEqual(len(list(app.image_directory(original.name).glob(original.name + "_*.png"))), 1)
-        self.assertEqual(len(app.plan), 1)
+        self.assertEqual(len(app.JOBS.plan), 1)
         self.assertFalse(app.unfinished())
         self.assertFalse(app.queue_snapshot()["paused"])
-        self.assertFalse(app.QUEUE["hold"])
+        self.assertFalse(app.JOBS.hold)
         with self.assertRaises(ValueError):
             app.command("/resume", {})
 
@@ -395,8 +415,8 @@ class QueueTest(unittest.TestCase):
         snap = app.command("/queue/cancel", job)
         self.assertTrue(snap["generation"]["cancelled"])
         self.assertIsNone(snap["queue"]["current"])
-        self.assertEqual(len(app.WAITING), 1)
-        self.assertEqual(len(app.plan), 1)
+        self.assertEqual(len(app.JOBS.waiting), 1)
+        self.assertEqual(len(app.JOBS.plan), 1)
         with self.assertRaises(ValueError):
             app.command("/queue/resume", job)
 
@@ -408,9 +428,9 @@ class QueueTest(unittest.TestCase):
         app.command("/queue/cancel", job)
         self.gate.set()
         self.wait_idle()
-        self.assertEqual(app.TASK["done"], 0)
-        self.assertTrue(app.TASK["cancelled"])
-        self.assertFalse(app.TASK.get("error"))
+        self.assertEqual(app.JOBS.task["done"], 0)
+        self.assertTrue(app.JOBS.task["cancelled"])
+        self.assertFalse(app.JOBS.task.get("error"))
         self.assertIsNone(app.queue_snapshot()["current"])
         self.assertFalse(list(app.ROOT.rglob("*.png")))
 
@@ -477,15 +497,84 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(len(list(folder.glob("*.png"))), 2)
         self.assertEqual(app.upscale_queue(dict(**second, scale=1.2, denoise=.3))["options"]["size"], "768x768")
 
+    def test_preparing_model_does_not_block_status_or_hold(self):
+        entered, release = threading.Event(), threading.Event()
+        resolve = app.comfy.resolve
+
+        def delayed(*args, **kwargs):
+            entered.set()
+            release.wait(5)
+            return resolve(*args, **kwargs)
+
+        with patch.object(app.comfy, "resolve", side_effect=delayed), ThreadPoolExecutor(2) as pool:
+            submit = pool.submit(self.submit, "first")
+            try:
+                self.assertTrue(entered.wait(2))
+                snapshot = pool.submit(app.command, "/task", {}).result(timeout=1)
+                self.assertIsNone(snapshot["queue"]["current"])
+                pool.submit(app.command, "/queue/hold", dict(hold=True)).result(timeout=1)
+            finally:
+                release.set()
+            first = submit.result(timeout=3)["accepted"]
+        self.assertEqual(app.queue_snapshot()["waiting"], [first])
+        self.assertFalse(self.calls)
+
+    def test_rejected_direct_start_leaves_no_partial_job(self):
+        with patch.object(threading.Thread, "start", side_effect=RuntimeError("thread unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "thread unavailable"):
+                self.submit("first")
+        self.assertFalse(app.task_running())
+        self.assertFalse(app.JOBS.waiting)
+        self.assertFalse(list(app.ROOT.rglob("*.queue.json")))
+        self.submit("retry")
+        self.wait_idle()
+        self.assertEqual(self.calls, [("retry", "euler_ancestral")])
+
+    def test_failed_launch_keeps_order_and_retries_original_job_once(self):
+        app.command("/queue/hold", dict(hold=True))
+        first = self.submit("first", seed=7)["accepted"]
+        second = self.submit("second")["accepted"]
+        write = app.atomic_write
+
+        def disk_full(path, data, **kwargs):
+            if path.name.endswith(".queue.json"):
+                raise OSError("disk full")
+            return write(path, data, **kwargs)
+
+        with patch.object(app, "atomic_write", side_effect=disk_full):
+            queue = app.command("/queue/hold", dict(hold=False))["queue"]
+        self.assertEqual(queue["waiting"], [first, second])
+        self.assertTrue(queue["hold"])
+        self.assertIn("disk full", queue["error"])
+        self.assertIsNone(queue["current"])
+        self.assertFalse(list(app.ROOT.rglob("*.project.json")))
+        app.command("/queue/hold", dict(hold=False))
+        self.wait_idle()
+        self.assertEqual([p for p, _ in self.calls], ["first", "second"])
+        self.assertTrue(list(app.ROOT.rglob("*_0001_7.png")))
+        self.assertFalse(app.queue_snapshot()["waiting"])
+
+    def test_failed_series_thread_start_does_not_create_phantom_pause(self):
+        app.command("/queue/hold", dict(hold=True))
+        accepted = app.command("/start", dict(template="sky", count=2, w=512, h=512))["task"]["accepted"]
+        with patch.object(threading.Thread, "start", side_effect=RuntimeError("thread unavailable")):
+            queue = app.command("/queue/hold", dict(hold=False))["queue"]
+        self.assertEqual(queue["waiting"], [accepted])
+        self.assertFalse(queue["paused"])
+        self.assertIsNone(queue["current"])
+        self.assertFalse(list(app.ROOT.rglob("*.queue.json")))
+        app.command("/queue/remove", accepted)
+        self.assertFalse(app.queue_snapshot()["waiting"])
+
     def test_error_holds_next_task(self):
         self.gate.clear()
         self.submit("error")
         self.submit("after")
         self.gate.set()
         self.wait_idle()
-        self.assertEqual(len(app.WAITING), 1)
-        self.assertTrue(app.QUEUE["hold"])
-        self.assertIn("offline",app.QUEUE["error"])
+        self.assertEqual(len(app.JOBS.waiting), 1)
+        self.assertTrue(app.JOBS.hold)
+        self.assertIn("offline",app.JOBS.error)
         app.command("/queue/hold",dict(hold=False))
         self.wait_idle()
         self.assertEqual(self.calls[-1][0], "after")

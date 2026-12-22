@@ -1,0 +1,119 @@
+"""Serve the actual desktop UI on loopback with isolated storage and a CPU fixture."""
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+DESKTOP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DESKTOP))
+sys.argv.append("--smoke-test")
+import host
+
+api = host.api
+comfy = api.comfy
+finish_render = threading.Event()
+MOSS = "moss_sft.safetensors"
+COMPONENTS = {kind: [Path(comfy.registry.FILES[ids[0]]["path"]).name]
+              for kind, ids in comfy.registry.PACKS["moss_image"].items() if kind != "checkpoint"}
+
+
+class FixtureHandler(host.Handler):
+    def do_GET(self):
+        if self.path == "/fixture-gallery":
+            base = api.new_series("", "")
+            folder = api.image_directory(base.name)
+            png = io.BytesIO()
+            api.Image.new("RGB", (32, 32), "purple").save(png, "PNG")
+            for number in range(1, 101):
+                (folder / f"{base.name}_{number:04d}_{number}.png").write_bytes(png.getvalue())
+            return self.send_data(b"ok", "text/plain")
+        if self.path == "/finish-render":
+            finish_render.set()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                with api.LOCK:
+                    if not api.task_running():
+                        return self.send_data(b"ok", "text/plain")
+                time.sleep(0.01)
+            return self.send_error(504)
+        return super().do_GET()
+
+
+def engine_info():
+    model = comfy.describe_model(comfy.DEFAULT, comfy.model_dirs())
+    moss = comfy.describe_model(MOSS, comfy.model_dirs())
+    return dict(checkpoints=[comfy.DEFAULT, MOSS], profiles={comfy.DEFAULT: dict(model, components={}),
+                MOSS: dict(moss, components=COMPONENTS)},
+                prompts=comfy.registry.PROMPTS, device="test", port=0,
+                samplers=[comfy.DEFAULT_SAMPLER, "er_sde"], schedulers=["normal", "simple"], methods=comfy.METHODS)
+
+
+def prepare_photo(method, raw):
+    from control_worker import process
+    assert method == "ready"
+    png, _ = process(method, raw)
+    key = api.hashlib.sha256(png).hexdigest()
+    target = api.control_dirs()[0] / (key + ".png")
+    if not target.is_file():
+        api.atomic_write(target, png)
+    return dict(source=key, map=key)
+
+
+def render(payload, progress, **kwargs):
+    if "moss_edit" in payload:
+        for ref in payload["moss_edit"]["images"]:
+            assert payload["_references"][ref["source"]].startswith(b"\x89PNG")
+    if not finish_render.wait(15):
+        raise TimeoutError("Test did not release the renderer")
+    output = io.BytesIO()
+    api.Image.new("RGB", (32, 32), "purple").save(output, "PNG")
+    return output.getvalue(), None
+
+
+def main(root):
+    api.ROOT = root
+    api.ASSISTANT = api.Assistant(root, api.LOCK)
+    api.DEV = host.DEV
+    api.DESKTOP = True
+    api.video.OUTPUT = root / "video"
+    comfy.APP = root
+    comfy.ROOT = root / "Backend"
+    comfy.HOME = root / "ComfyUI"
+    comfy.CHECKPOINT_DIR = root / "models/checkpoints"
+    comfy.LORA_DIR = root / "models/loras"
+    comfy.ID_FILE = root / "models/lora-id-map.json"
+    comfy.WAN_LORA_DIR = root / "models/video"
+    comfy.UPSCALER_DIR = root / "models/upscale_models"
+    comfy.PORT = 0
+    comfy.info = engine_info
+    comfy.render = render
+    comfy.CHECKPOINT_DIR.mkdir(parents=True)
+    header = json.dumps({"shared_block_modulation.weight": {}, "layers.0.proj.ffn_up_gate.weight": {}}).encode()
+    (comfy.CHECKPOINT_DIR / MOSS).write_bytes(len(header).to_bytes(8, "little") + header)
+    comfy.choices = lambda node, field: {
+        "KSampler": [comfy.DEFAULT_SAMPLER, "er_sde"], "CLIPLoader": COMPONENTS["text_encoder"],
+        "VAELoader": COMPONENTS["vae"], "LoraLoaderModelOnly": [comfy.registry.MOSS_EDIT]
+    }.get(node, [])
+    comfy.moss_edit_status = lambda: "installed"
+    api.prepare_control = prepare_photo
+    api.MODEL_CATALOG = api.Catalog(root / "models", loras=comfy.LORA_DIR,
+                                    checkpoints=comfy.CHECKPOINT_DIR, upscalers=comfy.UPSCALER_DIR)
+    scene = dict(count=1, name="Garden", prompt="{red|purple} flower")
+    api.command("/cards/save", dict(kind="scenes", card=scene))
+    with api.ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}"
+            subprocess.run(["node", "tests/ui.mjs", url, str(api.UI)], cwd=DESKTOP, check=True, timeout=100)
+        finally:
+            finish_render.set()
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as path:
+        main(Path(path))

@@ -1,4 +1,6 @@
 """Model discovery and verified local installs for the bundled ComfyUI."""
+import http.client
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -41,9 +43,11 @@ class Redirect(request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def connect(provider, url, token):
+def connect(provider, url, token, byte_range=None):
     host = SERVICES[provider]
     req = request.Request(checked_url(url, host), headers={"User-Agent": "Genesect/1.0", "Accept-Encoding": "identity"})
+    if byte_range:
+        req.add_header("Range", byte_range)
     if token:
         # Never pass an API key to the storage/CDN redirect.
         req.add_unredirected_header("Authorization", "Bearer " + token)
@@ -499,6 +503,8 @@ class Catalog:
         self.worker = None
 
     def destination(self, kind, name, video=False):
+        if kind in ("text_encoders", "vae"):
+            return self.checkpoints.parent / kind / filename(name)
         if kind == "upscaler":
             return self.upscalers / filename(name, kind)
         if kind == "checkpoint":
@@ -508,6 +514,10 @@ class Catalog:
 
     def installed(self, kind, name, video=False):
         path = self.destination(kind, name, video)
+        if kind in ("text_encoders", "vae"):
+            return path.exists() or (self.models / kind / path.name).exists()
+        if kind == "checkpoint" and (self.models / "diffusion_models" / path.name).is_file():
+            return True
         if kind == "upscaler":
             return path.exists() or (self.models / "upscale_models" / path.name).exists()
         # Older versions installed both kinds in ComfyUI's own model directories.
@@ -601,6 +611,37 @@ class Catalog:
                     self.state.update(phase="stopping")
                     self.stop.set()
                 return self.state.copy()
+        if action == "install-moss-edit":
+            import genesect_profiles as registry
+            target = self.checkpoints.parent / "References" / registry.MOSS_EDIT
+            if target.exists():
+                raise ValueError("Файл MOSS-Image Edit уже существует. Проверьте папку References.")
+            return self.start_install([(target, registry.MOSS_EDIT_FILE)])
+        if action in ("packs", "install"):
+            import genesect_profiles as registry
+            packs = registry.inventory(self.models.parent, self.checkpoints.parent)
+            if action == "packs":
+                return dict(packs=packs)
+            ids = data.get("ids")
+            pack = packs.get(data.get("architecture"))
+            if not pack or not isinstance(ids, list) or not 1 <= len(ids) <= len(pack):
+                raise ValueError("Проверьте комплект.")
+            allowed = {entry["id"] for entries in pack.values() for entry in entries}
+            if not all(isinstance(key, str) and key in allowed for key in ids) or len(set(ids)) != len(ids):
+                raise ValueError("Неизвестный или повторный компонент.")
+            items = []
+            for key, entries in pack.items():
+                selected = [i for i in entries if i["id"] in ids]
+                if len(selected) > 1:
+                    raise ValueError("Выберите один вариант компонента.")
+                if selected and not selected[0]["installed"]:
+                    item = selected[0]
+                    kind = "checkpoint" if key == "checkpoint" else registry.KINDS[key]
+                    target = self.destination(kind, item["name"])
+                    items.append((target, registry.FILES[item["id"]]))
+            if not items:
+                raise ValueError("Нет новых файлов для установки.")
+            return self.start_install(items)
         provider, kind = data.get("provider"), data.get("kind")
         if provider not in SERVICES:
             raise ValueError("Выберите сервис.")
@@ -671,6 +712,131 @@ class Catalog:
             self.worker.start()
             return self.state.copy()
 
+    @staticmethod
+    def remember_source(target, item):
+        with suppress(OSError):
+            stat = target.stat()
+            with target.with_suffix(".genesect.json").open("x", encoding="utf8") as record:
+                json.dump(dict(base=str(item.get("base") or "")[:256], modified=stat.st_mtime_ns,
+                               size=stat.st_size, sha=item["sha"]), record)
+
+    def start_install(self, items):
+        with self.lock:
+            if self.active():
+                raise ValueError("Дождитесь завершения загрузки.")
+            self.stop.clear()
+            self.state = dict(job=secrets.token_hex(12), phase="running", name=items[0][0].name,
+                              kind="pack", total=sum(i["size"] for _,i in items), done=0, message="Подключение…")
+            self.worker = threading.Thread(target=self.install, args=(items,), daemon=True)
+            self.worker.start()
+            return self.state.copy()
+
+    def install(self, items):
+        phase, message = "error", "Не удалось установить комплект."
+        try:
+            for target, item in items:
+                if self.stop.is_set():
+                    return
+                with self.lock:
+                    self.state.update(name=target.name, message="Подключение…")
+                self.transfer(target, item)
+            phase, message = "done", "Установлено"
+        except ValueError as exc:
+            message = str(exc)
+        except FileExistsError:
+            message = "Файл с таким именем уже существует."
+        except (OSError, http.client.HTTPException):
+            message = "Загрузка прервана. Повторите для продолжения."
+        finally:
+            with self.lock:
+                if self.stop.is_set():
+                    phase, message = "cancelled", "Приостановлено. Повторите для продолжения."
+                self.state.update(phase=phase, message=message, speed=0)
+
+    def transfer(self, target, item):
+        # Only pinned HF assets. Resume complete ranges and verify the assembled file before publication.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise FileExistsError()
+        size = item["size"]
+        partial = target.with_name(target.name + ".genesect-pack.part")
+        log = partial.with_suffix(".ranges")
+        if partial.is_symlink() or log.is_symlink():
+            raise ValueError("Проверьте временные файлы модели.")
+        block = 32 * 1024**2
+        ranges = [(n, min(n + block, size)) for n in range(0, size, block)]
+        ready = set()
+        if partial.exists() and log.exists() and partial.stat().st_size == size:
+            lines = log.read_text("ascii").splitlines()
+            if lines and lines[0] == item["sha"]:
+                ready = {int(n) for n in lines[1:] if n.isdecimal()}
+        if not ready:
+            allocated = partial.stat().st_size if partial.exists() else 0
+            if shutil.disk_usage(target.parent).free + allocated < size:
+                raise ValueError("Недостаточно места на диске.")
+            with partial.open("wb") as stream:
+                stream.truncate(size)
+            log.write_text(item["sha"] + "\n", encoding="ascii")
+        with self.lock:
+            self.state["done"] += sum(b-a for a,b in ranges if a in ready)
+            baseline = self.state["done"]
+        started = time.monotonic()
+        failed = threading.Event()
+
+        def fetch(bounds):
+            start, end = bounds
+            for attempt in range(4):
+                if failed.is_set() or self.stop.is_set():
+                    return
+                written = 0
+                try:
+                    with connect("hf", item["url"], None, f"bytes={start}-{end-1}") as response, partial.open("r+b") as out:
+                        if response.status != 206 or response.headers.get("Content-Range") != f"bytes {start}-{end-1}/{size}":
+                            raise ValueError("Сервер не подтвердил диапазон загрузки.")
+                        out.seek(start)
+                        while out.tell() < end:
+                            if failed.is_set() or self.stop.is_set():
+                                return
+                            chunk = response.read(min(1024**2, end-out.tell()))
+                            if not chunk:
+                                raise OSError("Неполный ответ")
+                            out.write(chunk)
+                            written += len(chunk)
+                            with self.lock:
+                                self.state["done"] += len(chunk)
+                                self.state.update(message="Скачивание", speed=int(
+                                    (self.state["done"] - baseline)/max(.1, time.monotonic()-started)))
+                    with self.lock, log.open("a", encoding="ascii") as index:
+                        index.write(str(bounds[0]) + "\n")
+                    return
+                except (OSError, ValueError, http.client.HTTPException):
+                    if attempt == 3:
+                        failed.set()
+                        raise
+                    with self.lock:
+                        self.state["done"] -= written
+                    self.stop.wait(2**attempt)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            list(pool.map(fetch, (pair for pair in ranges if pair[0] not in ready)))
+        if self.stop.is_set():
+            return
+        with self.lock:
+            self.state.update(message="Проверка SHA-256", speed=0)
+        with partial.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != item["sha"]:
+            log.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
+            raise ValueError("SHA-256 не совпадает. Файл не установлен.")
+        check_weights(partial, "component")
+        if not self.stop.is_set():
+            publish(partial, target)
+            if target.parent == self.checkpoints:
+                self.remember_source(target, item)
+            partial.unlink(missing_ok=True)
+            log.unlink(missing_ok=True)
+
     def download(self, provider, kind, item, token, video):
         phase, message = "error", "Не удалось загрузить модель."
         try:
@@ -703,6 +869,8 @@ class Catalog:
                     if self.stop.is_set():
                         return
                     publish(out.name, target)
+                    if kind in ("checkpoint", "lora"):
+                        self.remember_source(target, item)
                     self.state.update(phase="done", message="Установлено", total=total)
                     phase = "done"
         except FileExistsError:

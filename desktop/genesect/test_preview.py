@@ -62,7 +62,7 @@ class PreviewTest(unittest.TestCase):
     def test_only_owner_receives_revision_and_stale_images_expire(self):
         active=dict(active=True,preview=("current","image/jpeg",b"frame"),step=4,total_steps=10)
         task=dict(kind="manual",started=0,job=dict(tab="first"),project_id="p")
-        with patch.multiple(app,TASK=task,live_request=active,RESULTS={}):
+        with patch.multiple(app,JOBS=app.GenerationQueue(task=task,live_request=active),RESULTS={}):
             for tab,project in [("first","p"),("second","p"),("first","other")]:
                 result=app.task_status(dict(tab_id=tab,project_id=project))
                 json.dumps(result)

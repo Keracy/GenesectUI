@@ -461,7 +461,7 @@ def prepare_runtime(setup, app, missing, gpu):
     tmp = state.with_suffix('.tmp')
     tmp.write_text(json.dumps({key: runtime_times(app, entries)}, separators=(',', ':')), encoding='utf-8')
     tmp.replace(state)
-    for folder in ['AI_Models/checkpoints', 'AI_Models/upscalers', 'AI_Models/LoRA/Video', 'UnslothBatch/_editor', 'Backend/ComfyUI/input',
+    for folder in ['AI_Models/checkpoints', 'AI_Models/text_encoders', 'AI_Models/vae', 'AI_Models/upscalers', 'AI_Models/LoRA/Video', 'UnslothBatch/_editor', 'Backend/ComfyUI/input',
                    'Backend/ComfyUI/output', 'Backend/ComfyUI/models/checkpoints',
                    'Backend/ComfyUI/models/loras', 'logs']:
         (app / folder).mkdir(parents=True, exist_ok=True)
@@ -470,8 +470,10 @@ def prepare_runtime(setup, app, missing, gpu):
 def initial_engine(models):
     for item in models:
         name = Path(item['path']).name
-        if '/diffusion_models/' in item['path'] and name.startswith('anima-'):
-            return dict(checkpoint=name, sampler='euler', scheduler='simple')
+        if name.startswith('anima-') and '/checkpoints/' in item['path']:
+            return dict(checkpoint=name, sampler='er_sde' if item == CAT["files"]["base"] else 'euler', scheduler='simple')
+        if name.startswith('moss_image_') and '/checkpoints/' in item['path']:
+            return dict(checkpoint=name, sampler='er_sde', scheduler='simple')
         if '/checkpoints/' in item['path'] and not name.startswith('ltxv-'):
             return dict(checkpoint=name)
     return None
@@ -532,10 +534,13 @@ def require_space(folder, required):
 
 def model_path(target, item):
     path = target / item['path']
-    if item['path'].startswith('AI_Models/checkpoints/') and not path.exists():
-        legacy = target / 'Backend/ComfyUI/models/checkpoints' / path.name
-        if legacy.is_file():
-            return legacy
+    if item['path'].startswith('AI_Models/') and not path.exists():
+        kind = path.parent.name
+        folders = {'checkpoints': ('checkpoints', 'diffusion_models'), 'text_encoders': ('text_encoders', 'clip'), 'vae': ('vae',)}
+        for folder in folders.get(kind, ()):
+            legacy = target / 'Backend/ComfyUI/models' / folder / path.name
+            if legacy.is_file():
+                return legacy
     return path
 
 
@@ -627,7 +632,16 @@ def install(setup, target, gpu, selected, *, models_only=False):
     check_cancel()
     if target.exists():
         raise RuntimeError('Папка назначения уже существует.')
-    app.rename(target)
+    # Antivirus can briefly keep a handle to the just-checked executable on Windows.
+    for attempt in range(5):
+        try:
+            app.rename(target)
+            break
+        except PermissionError:
+            if target.exists() or attempt == 4:
+                raise
+            time.sleep(.25 * (attempt+1))
+            check_cancel()
     # Only remove files we created, never other contents of the staging directory.
     try:
         verified.unlink(missing_ok=True)

@@ -4,7 +4,7 @@ from functools import lru_cache
 import hashlib
 import html
 import http.client
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as ThreadingHTTPServer
 import json
 import math
 import os
@@ -23,11 +23,20 @@ import zlib
 import video_backend as video
 import comfy_backend as comfy
 import genesect_cards as cards
+import genesect_gallery as gallery
+from genesect_cards import LORA_MAX_WEIGHT, lora_fields
 import genesect_openai
+import genesect_adaptive
+import genesect_diagnostics as diagnostics
+import genesect_storage as storage
+from genesect_storage import atomic_write, save_json
 from genesect_mobile import Sharing
 from genesect_blocks import FINAL_CLIP_LIMIT
 from genesect_prompt import Assistant
 from genesect_models import Catalog
+from genesect_contracts import (FramePlan, FrameRef, GenerationOptions, ImageJob, ImagePlan, Job,
+                                JobInfo, JobKind, QueueSnapshot, TabResult, TaskSnapshot, VideoInput, VideoJob)
+from genesect_queue import GenerationQueue, STARTS
 
 ROOT = comfy.APP / "UnslothBatch"
 UI = Path(__file__).with_name("genesect")
@@ -35,19 +44,16 @@ DEV = False
 DESKTOP = False
 TOKEN = secrets.token_hex(24)
 LOCK = threading.RLock()
+SESSION_LOCK = threading.RLock()
 ASSISTANT = Assistant(comfy.APP, LOCK)
 MODEL_CATALOG = Catalog(comfy.HOME / "models", loras=comfy.LORA_DIR, checkpoints=comfy.CHECKPOINT_DIR,
                         upscalers=comfy.UPSCALER_DIR)
 MOBILE = Sharing()
+THUMBNAILS = gallery.Thumbnails()
+GALLERY_PAGES = gallery.GalleryPages()
 RNG = random.SystemRandom()
-STATE = dict(busy=False, stop=False, done=0, total=0, error="", folder="",
-             template="", options={}, current="", last="")
-plan = []
-folder = None
-last_image = None
-active_sources = set()
-TASK = {}
-live_request = None
+JOBS = GenerationQueue()
+SUBMISSIONS = threading.Lock()
 CONTROL_LOCK = threading.Lock()
 CONTROL_PREVIEWS = None
 
@@ -68,8 +74,8 @@ def control_dirs():
     return saved, spare
 
 
-def control_usage():
-    """Called under LOCK. Finish the full scan before moving any PNG."""
+def control_usage(scope="all"):
+    """Series data is immutable for GC purposes. Mutable editor state needs LOCK."""
     editor = ROOT / "_editor"
     used = set()
 
@@ -92,23 +98,27 @@ def control_usage():
             raise ValueError("Повреждён файл " + str(path))
         return data
 
-    library = editor / "control_sets.json"
-    if library.exists():
-        collect(metadata(library))
-    for directory in (editor / "projects", editor / "cards" / "scenes", editor / "sessions"):
-        if directory.is_dir():
-            for path in directory.iterdir():
-                if path.suffix == ".json":
-                    collect(metadata(path))
-    # A paused series can be resumed even if it has no finished pictures yet.
-    if folder and STATE["done"] < len(plan):
-        collect(STATE)
-        collect(plan)
-    for job in WAITING:
-        collect(job.get("data"))
+    if scope != "series":
+        library = editor / "control_sets.json"
+        if library.exists():
+            collect(metadata(library))
+        for directory in (editor / "projects", editor / "cards" / "scenes", editor / "sessions"):
+            if directory.is_dir():
+                for path in directory.iterdir():
+                    if path.suffix == ".json":
+                        collect(metadata(path))
+        # A paused series can be resumed even if it has no finished pictures yet.
+        if JOBS.folder and JOBS.series["done"] < len(JOBS.plan):
+            collect(JOBS.series)
+            collect(JOBS.plan)
+        for job in JOBS.waiting:
+            collect(job.get("data"))
+    if scope == "editor":
+        return used
     parents = set()
-    for name in {g["series"] for trash in (False, True) for g in gallery_index(trash)}:
-        path = series_file(series_base(name), "queue.json")
+    for base in {base for trash in (False, True) for base, *_ in gallery_groups(trash)}:
+        name = base.name
+        path = series_file(base, "queue.json")
         if not path.exists():
             continue
         queue = metadata(path)
@@ -128,13 +138,18 @@ def control_usage():
 
 
 def maintain_controls(*, expire=False):
-    with LOCK, CONTROL_FILES:
+    with LOCK:
         saved, spare = control_dirs()
-        if not saved.is_dir() and not spare.is_dir():
+        if JOBS.running() or not (saved.is_dir() or spare.is_dir()):
             return
-        if STATE["busy"] or manual_busy():
+    used = control_usage("series")
+    with LOCK, CONTROL_FILES:
+        # A newly finished series or a concurrent edit requests another scan.
+        # Never move a map based on a snapshot taken before that change.
+        if JOBS.running() or CONTROL_GC.is_set() or SUBMISSIONS.locked():
+            CONTROL_GC.set()
             return
-        used = control_usage()
+        used.update(control_usage("editor"))
         cutoff = time.time() - CONTROL_GRACE
         for base in (spare, saved):
             if not base.is_dir():
@@ -856,35 +871,6 @@ def parse_guidance(value):
     raise ValueError("Укажите для Guidance число от 0 до 20 или оставьте поле пустым.")
 
 
-LORA_MAX_WEIGHT = 10
-
-
-def lora_fields(entries, *, shared=False):
-    if not isinstance(entries, list) or len(entries) > 8:
-        raise ValueError("В одном списке можно выбрать до 8 LoRA.")
-    result, seen = [], set()
-    for entry in entries:
-        name = entry.get("id") if isinstance(entry, dict) else None
-        if not isinstance(name, str) or not name.strip() or len(name) > 512 or not name.isprintable():
-            raise ValueError("Проверьте название LoRA.")
-        if name in seen:
-            raise ValueError(f"LoRA {name} уже выбрана.")
-        seen.add(name)
-        weight = entry.get("weight", 1)
-        trigger = entry.get("trigger", "")
-        if type(weight) not in (str, int, float) or not isinstance(trigger, str):
-            raise ValueError("Проверьте вес и слова активации LoRA.")
-        item = dict(id=name, weight=weight)
-        if trigger:
-            item["trigger"] = trigger
-        if shared and "chance" in entry:
-            if type(entry["chance"]) not in (str, int, float):
-                raise ValueError(f"Проверьте шанс LoRA {name}.")
-            item["chance"] = entry["chance"]
-        result.append(item)
-    return result
-
-
 def series_loras(data, config, *, draft=False):
     refine = lora_fields(data.get("hires_loras", []))
     if refine:
@@ -908,12 +894,7 @@ def series_loras(data, config, *, draft=False):
 def adapter_rules(entries, randomized=False):
     rules = {}
     for entry in entries:
-        try:
-            weight = float(str(entry["weight"]).strip().replace(",", "."))
-        except ValueError:
-            weight = -1
-        if not 0 <= weight <= LORA_MAX_WEIGHT:
-            raise ValueError(f"Укажите вес LoRA {entry['id']} от 0 до {LORA_MAX_WEIGHT}.")
+        weight = cards.lora_weight(entry)
         chance = 100
         if randomized:
             try:
@@ -926,11 +907,12 @@ def adapter_rules(entries, randomized=False):
     return rules
 
 
-def scene_adapters(common, overrides=()):
+def scene_adapters(common, overrides=(), *, style=()):
     # Explicit scene choices are fixed. They retain the original position and inherit blank triggers.
     merged = common.copy()
-    for name, rule in adapter_rules(overrides).items():
-        merged[name] = {**merged.get(name, {}), **rule}
+    for entries in (style, overrides):
+        for name, rule in adapter_rules(entries).items():
+            merged[name] = {**merged.get(name, {}), **rule}
     possible = [r for r in merged.values() if r["weight"] and r["chance"]]
     if len(possible) > 8:
         raise ValueError(f"С учётом общих LoRA могут одновременно включиться {len(possible)}. Лимит на кадр — 8.")
@@ -1112,9 +1094,18 @@ def compile_scenes(d):
                   **deck, scenes=[],
                   appearance=d.get("appearance", ""))
     common = series_loras(d, config)
+    engine = d.get("engine")
+    engine = engine if isinstance(engine, dict) else {}
+    profile = d.get("prompt_profile") or engine.get("prompt_profile")
+    arch = d.get("architecture") or engine.get("architecture")
+    artists = [c for c in deck["artists_cards"] if c["enabled"] and
+               (not c.get("family") or profile in cards.STYLE_PROFILES[c["family"]]
+                or (c["family"] == "sdxl_all" and arch == "sdxl"))]
     base, base_ways = compile_part(config["template"], "Базовый промпт", optional=True)
     appearance, appearance_ways = compile_part(config["appearance"], "Внешность", optional=True)
     negative, neg_ways = compile_part(config["negative"], "Негативный промпт", optional=True)
+    style_adapters = [artist for artist in artists if artist.get("loras")]
+    plain_styles = max(1, len(artists)) - len(style_adapters)
     active, combinations = [], 0
     for index, scene in enumerate(scenes, 1):
         label = f"Сцена {index}"
@@ -1133,7 +1124,16 @@ def compile_scenes(d):
             if not enabled:
                 continue
             variants = control_variants(fields)
-            rules = scene_adapters(common, fields.get("loras", []))
+            # A frame draws one style. Check each possible merge, never the union of all styles.
+            overrides = fields.get("loras", [])
+            rules = scene_adapters(common, overrides) if plain_styles else []
+            style_ways = adapter_combinations(rules) * plain_styles
+            for artist in style_adapters:
+                try:
+                    merged = scene_adapters(common, overrides, style=artist["loras"])
+                except ValueError as exc:
+                    raise ValueError(f"Стиль «{artist['name']}». {exc}") from exc
+                style_ways += adapter_combinations(merged)
             guidance = parse_guidance(scene.get("guidance"))
         except ValueError as exc:
             raise ValueError(f"{label}. {exc}") from exc
@@ -1144,21 +1144,19 @@ def compile_scenes(d):
         neg_tree, neg_count = compile_part(neg, label + " · негативный промпт", optional=True)
         ways *= max(1, len(variants))
         active.append((index, size, scene_tree, neg_tree, guidance, rules, variants))
-        combinations += math.perm(len(cast), size) * (appearance_ways ** size) * ways * neg_count * adapter_combinations(rules)
+        combinations += math.perm(len(cast), size) * (appearance_ways ** size) * ways * neg_count * style_ways
     if not active:
         raise ValueError("Перетащите хотя бы одну сцену в блок «Для генерации».")
 
-    styles = sum(c["enabled"] for c in deck["artists_cards"])
     environments = sum(c["enabled"] for c in deck["environments_cards"])
-    ways = min(combinations * base_ways * neg_ways * max(styles, 1) * max(environments, 1), 1000000001)
-    return cast, config, common, base, appearance, negative, active, ways
+    ways = min(combinations * base_ways * neg_ways * max(environments, 1), 1000000001)
+    return cast, config, common, base, appearance, negative, active, ways, artists
 
 
 def prepare_scenes(d, count, preview):
     if not 1 <= count <= 1000:
         raise ValueError("Укажите от 1 до 1000 кадров.")
-    cast, config, common, base, appearance, negative, active, ways = compile_scenes(d)
-    artists = [c for c in config["artists_cards"] if c["enabled"]]
+    cast, config, common, base, appearance, negative, active, ways, artists = compile_scenes(d)
     environments = [c for c in config["environments_cards"] if c["enabled"]]
     scene_maps = {}
     reference_sizes = {}
@@ -1182,13 +1180,17 @@ def prepare_scenes(d, count, preview):
                 kind = "OpenPose" if card["kind"] == "openpose" else "Depth"
                 raise ValueError(f"Сцена {index}. Набор {card['group']} · {kind}. {exc}") from exc
     # Preview each scene once when possible, without biasing the real queue.
-    use_loras = bool(common or config.get("hires_loras")) or any(s.get("loras") and s["enabled"] for s in config["scenes"])
+    use_loras = (bool(common or config.get("hires_loras")) or any(c.get("loras") for c in artists)
+                 or any(s.get("loras") and s["enabled"] for s in config["scenes"]))
     examples = RNG.sample(active, count) if preview and len(active) > count else active
     rows = []
     length = neg_length = 0
     for i, seed in enumerate(RNG.sample(range(1, 2147483647), count)):
         choice = examples[i] if preview and i < len(examples) else RNG.choice(active)
         index, size, scene_tree, neg_tree, guidance, rules, variants = choice
+        artist = RNG.choice(artists) if artists else None
+        if artist and artist.get("loras"):
+            rules = scene_adapters(common, config["scenes"][index - 1].get("loras", []), style=artist["loras"])
         adapters, triggers = draw_adapters(rules)
         chosen = RNG.sample(cast, size)
         names = [c["name"] for c in chosen]
@@ -1199,8 +1201,7 @@ def prepare_scenes(d, count, preview):
         environment = RNG.choice(environments) if environments else None
         scene_prompt = join_tags(scene_text, triggers, environment["full"] if environment else "")
         base_prompt = draw(base)
-        if artists:
-            artist = RNG.choice(artists)
+        if artist:
             base_prompt = join_tags(base_prompt, artist[artist["mode"]])
         prompt = "\n\n".join(part for part in (base_prompt, scene_prompt) if part)
         neg = join_tags(draw(negative), draw(neg_tree))
@@ -1291,7 +1292,7 @@ def series_options(data, config, rows):
     pool = config.get("size_pool", {})
     if not pool.get("enabled"):
         return options(data)
-    sizes = []
+    positions = {}
     for i, entry in enumerate(pool["formats"], 1):
         if not entry["enabled"]:
             continue
@@ -1299,11 +1300,9 @@ def series_options(data, config, rows):
             w, h = image_side(entry["w"]), image_side(entry["h"])
         except ValueError as exc:
             raise ValueError(f"Формат {i}. {exc}") from exc
-        if data.get("enabled") and max(w, h) >= 2048:
-            raise ValueError(f"Формат {i}. Для Upscale исходный размер должен быть меньше 2048 px.")
         size = f"{w}x{h}"
-        if size not in sizes:
-            sizes.append(size)
+        positions.setdefault(size, i)
+    sizes = list(positions)
     if not sizes:
         raise ValueError("Отметьте хотя бы один формат для серии.")
     for row in rows:
@@ -1316,12 +1315,19 @@ def series_options(data, config, rows):
     except ValueError:
         w, h = sizes[0].split("x")
         data = dict(data, w=w, h=h)
-    return options(data)
+    opts = options(data)
+    for size, i in positions.items():
+        try:
+            comfy.registry.output_size(opts["architecture"], *map(int, size.split("x")), opts.get("hires"))
+        except ValueError as exc:
+            raise ValueError(f"Формат {i}. {exc}") from exc
+    return opts
 
 
-def options(d):
+def options(d: dict) -> GenerationOptions:
     w, h = image_side(d['w']), image_side(d['h'])
-    opts = dict(size=f"{w}x{h}",steps=28,guidance=5.0,**comfy.settings(d))
+    engine = comfy.settings(d) if d.get("architecture") else comfy.resolve(d)
+    opts = dict(size=f"{w}x{h}",steps=28,guidance=5.0,**engine)
     if d.get("steps"):
         opts["steps"] = int(d["steps"])
         if not 1 <= opts["steps"] <= 100:
@@ -1347,24 +1353,31 @@ def options(d):
     return opts
 
 
-def lora_catalog():
-    items=[dict(id=k,display_name=Path(v).stem,source="local") for k,v in comfy.catalog().items()]
+def lora_catalog(arch="unknown"):
+    items=[dict(id=k,display_name=Path(v).stem,source="local",filename=v) for k,v in comfy.catalog().items()]
+    if arch in comfy.registry.PROFILES and arch != "unknown":
+        dirs = comfy.model_dirs()
+        for item in items:
+            try:
+                comfy.check_adapter(dirs, "loras", item["filename"], arch)
+            except ValueError as exc:
+                item["incompatible"] = str(exc)
     return dict(loras=items,online=True,note=f"ComfyUI · установлено {len(items)}",directory="")
 
 
-def begin_task(kind):
+def begin_task(kind: JobKind) -> None:
     ASSISTANT.cancel()  # Release GPU memory before launching a generation.
-    TASK.clear()
-    TASK.update(kind=kind, started=time.monotonic())
-    if kind == "generation" and last_image:
-        TASK.update(result=frame_ref(last_image),
-                    dimensions=STATE.get("dimensions", ""))
+    JOBS.task.clear()
+    JOBS.task.update(kind=kind, started=time.monotonic())
+    if kind == "generation" and JOBS.last_image:
+        JOBS.task.update(result=frame_ref(JOBS.last_image),
+                    dimensions=JOBS.series.get("dimensions", ""))
 
 
-def task_snapshot():
+def task_snapshot() -> TaskSnapshot:
     # Called under LOCK. Only expose display data, never the active connection.
-    meta = dict(TASK)
-    if manual_busy():
+    meta = dict(JOBS.task)
+    if JOBS.manual_busy():
         meta["busy"] = True
     if meta:
         meta["elapsed"] = int(meta.pop("finished", time.monotonic()) - meta.pop("started"))
@@ -1374,13 +1387,13 @@ def task_snapshot():
                     gallery_file(meta[field]["series"], meta[field]["file"])
                 except (ValueError, OSError):
                     meta.pop(field)
-    generation = {k: STATE.get(k) for k in ("busy", "stop", "cancelled", "done", "total", "error", "folder", "stop_at", "project_id")}
+    generation = {k: JOBS.series.get(k) for k in ("busy", "stop", "cancelled", "done", "total", "error", "folder", "stop_at", "project_id")}
     return dict(meta=meta, generation=generation, queue=queue_snapshot())
 
 
-def task_status(d=None):
+def task_status(d: dict | None = None) -> TaskSnapshot:
     with LOCK:
-        request = live_request
+        request = JOBS.live_request
     step = None
     if request:
         # A slow or unsupported progress endpoint must never block pause/stop or fail a job.
@@ -1401,14 +1414,14 @@ def task_status(d=None):
             snapshot["tab_result"] = previous.get("result")
             snapshot["tab_revision"] = previous.get("revision", 0)
             snapshot["tab_clip"] = previous.get("clip")
-        if step and request is live_request:
-            owner = TASK.get("job", {}).get("tab")
+        if step and request is JOBS.live_request:
+            owner = JOBS.task.get("job", {}).get("tab")
             preview = data.get("preview")
             if (preview and d and owner and owner == d.get("tab_id")
-                    and TASK.get("project_id", "") == d.get("project_id", "")):
+                    and JOBS.task.get("project_id", "") == d.get("project_id", "")):
                 step["preview"] = preview[0]
             snapshot["meta"]["live"] = step
-        if request is live_request and request and request.get("reconnecting"):
+        if request is JOBS.live_request and request and request.get("reconnecting"):
             snapshot["meta"]["backend"]="Восстанавливаю связь с ComfyUI · жду результат"
         return snapshot
 
@@ -1473,28 +1486,32 @@ def saved_latent(source):
     return None
 
 
-def generate_frame(target, i, item, opts, *, source=None, project="", original=None, frozen=None):
-    global live_request
+def generate_frame(target: Path, i: int, item: FramePlan, opts: GenerationOptions, *,
+                   source=None, project="", original=None, frozen=None) -> tuple[Path, bytes]:
     item = with_quality(item, opts.get("quality_prompt"))
     if "size" in item:
         opts = dict(opts, size=item["size"])
     if "controls" in item:
         opts = dict(opts, controls=item["controls"])
     payload = dict(opts)
+    if "moss_edit" in opts:
+        with CONTROL_FILES:
+            payload["_references"] = {ref["source"]: control_file(ref["source"]).read_bytes()
+                                      for ref in opts["moss_edit"]["images"]}
     if opts.get("controls"):
         payload["_maps"] = {c["map"]:control_file(c["map"]).read_bytes() for c in opts["controls"]
                             if (source is None and c["first"]) or c["hires"] and ("upscale" in opts or "hires" in opts)}
     payload.update({k: item[k] for k in ("prompt", "negative_prompt", "seed", "guidance", "loras") if k in item})
     with LOCK:
-        TASK.update(project=project, prompt=describe(item), seed=item["seed"], size=opts["size"],
+        JOBS.task.update(project=project, prompt=describe(item), seed=item["seed"], size=opts["size"],
                     series=target.name, spec=opts.get("upscale") or opts.get("hires"), loras=item.get("loras"))
         if source:
-            TASK["source"] = frame_ref(source)
-        if TASK.get("cancelled"):
+            JOBS.task["source"] = frame_ref(source)
+        if JOBS.task.get("cancelled"):
             raise comfy.RenderCancelled()
         progress = {"active":True, "preview_enabled":True, "cancel_event":threading.Event()}
-        live_request = progress
-        TASK["backend"] = "ComfyUI"
+        JOBS.live_request = progress
+        JOBS.task["backend"] = "ComfyUI"
     latent = None
     try:
         saved = None
@@ -1507,11 +1524,11 @@ def generate_frame(target, i, item, opts, *, source=None, project="", original=N
                 base = {k:v for k,v in payload.items() if k not in ("upscale","loras")}
                 base.update(item["first_pass"])
                 with LOCK:
-                    TASK.update(prompt=describe(base),loras=base.get("loras"),pass_number=1)
+                    JOBS.task.update(prompt=describe(base),loras=base.get("loras"),pass_number=1)
                 original,saved = comfy.render(base,progress)
                 comfy.check_cancel(progress)
                 with LOCK:
-                    TASK.update(prompt=describe(item),loras=item.get("loras"),pass_number=2)
+                    JOBS.task.update(prompt=describe(item),loras=item.get("loras"),pass_number=2)
             if original is None:
                 raise ValueError("Нет исходника для Upscale.")
         raw,latent = comfy.render(payload,progress,original=original,saved=saved)
@@ -1521,7 +1538,7 @@ def generate_frame(target, i, item, opts, *, source=None, project="", original=N
             verify_upscale(raw,opts["size"])
     finally:
         with LOCK:
-            live_request = None
+            JOBS.live_request = None
     path = image_directory(target.name, create=True) / f"{target.name}_{i+1:04d}_{item['seed']}.{ext}"
     if latent is not None:
         atomic_write(sidecar(path, ".latent"),latent)
@@ -1535,46 +1552,46 @@ def generate_frame(target, i, item, opts, *, source=None, project="", original=N
     return path, raw
 
 
-def record_result(path, raw):
+def record_result(path: Path, raw: bytes) -> None:
     # Publish the thumbnail and its completed-frame count in the same critical section.
-    TASK["result"] = ref = frame_ref(path)
-    owner = TASK.get("job", {}).get("tab")
+    JOBS.task["result"] = ref = frame_ref(path)
+    owner = JOBS.task.get("job", {}).get("tab")
     if owner:
         # Keep references in completion order, including resumed series and queued upscales.
-        tab = RESULTS.setdefault((owner, TASK["project_id"]), {})
+        tab = RESULTS.setdefault((owner, JOBS.task["project_id"]), {})
         history = tab.setdefault("history", {})
         history[ref["series"], ref["file"]] = True
         tab["revision"] = tab.get("revision", 0) + 1
-        save_tab_results(owner, TASK["project_id"], tab)
-    TASK["dimensions"] = (f'{int.from_bytes(raw[16:20],"big")} × {int.from_bytes(raw[20:24],"big")}'
+        save_tab_results(owner, JOBS.task["project_id"], tab, frame=(ref["series"], ref["file"]))
+    JOBS.task["dimensions"] = (f'{int.from_bytes(raw[16:20],"big")} × {int.from_bytes(raw[20:24],"big")}'
                           if path.suffix == ".png" and len(raw) >= 24 else "")
 
 
 def run(stop_at):
-    global last_image
     try:
         while True:
             with LOCK:
-                i = STATE["done"]
-                if STATE["stop"] or i >= stop_at:
+                i = JOBS.series["done"]
+                if JOBS.series["stop"] or i >= stop_at:
                     break
-                item = plan[i]
-                STATE["current"] = describe(with_quality(item, STATE["options"].get("quality_prompt")))
-            path, raw = generate_frame(folder, i, item, STATE["options"], project=STATE.get("project_name", ""))
+                item = JOBS.plan[i]
+                JOBS.series["current"] = describe(with_quality(item, JOBS.series["options"].get("quality_prompt")))
+            path, raw = generate_frame(JOBS.folder, i, item, JOBS.series["options"], project=JOBS.series.get("project_name", ""))
             with LOCK:
-                last_image = path
+                JOBS.last_image = path
                 record_result(path, raw)
-                STATE.update(done=i+1, last=path.name, dimensions=TASK["dimensions"])
+                JOBS.series.update(done=i+1, last=path.name, dimensions=JOBS.task["dimensions"])
     except comfy.RenderCancelled:
         pass
     except Exception as exc:
+        diagnostics.report("render", exc, JOBS.task.get("job", {}).get("id", ""))
         with LOCK:
-            STATE["error"] = str(exc)[:900] or "Сбой запроса."
+            JOBS.series["error"] = str(exc)[:900] or "Сбой запроса."
     finally:
         with LOCK:
-            STATE.update(busy=False, stop=False, current="", stop_at=None)
-            if STATE.get("cancelled"):
-                del plan[STATE["done"]:]
+            JOBS.series.update(busy=False, stop=False, current="", stop_at=None)
+            if JOBS.series.get("cancelled"):
+                del JOBS.plan[JOBS.series["done"]:]
             CONTROL_GC.set()
             finish_task()
 
@@ -1583,27 +1600,6 @@ def frame_number(value, label):
     if not re.fullmatch(r"[0-9]{1,4}", str(value)) or not 1 <= int(value) <= 1000:
         raise ValueError(f"{label}. Введите целое число от 1 до 1000.")
     return int(value)
-
-
-def atomic_write(path, data, *, verify=False):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix("." + secrets.token_hex(8) + ".tmp")
-    try:
-        with tmp.open("xb") as stream:
-            if stream.write(data) != len(data):
-                raise OSError("Не удалось полностью записать файл.")
-            if verify:
-                stream.flush()
-                os.fsync(stream.fileno())
-        if verify and tmp.read_bytes() != data:
-            raise OSError("Проверка записи Upscale не пройдена. Исходник сохранён.")
-        tmp.replace(path)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-def save_json(path, data):
-    atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
 PROJECT_FIELDS = ("template", "negative", "appearance", "character_list",
@@ -1616,6 +1612,8 @@ def project_form(raw):
     result = {field: str(raw.get(field, "")) for field in PROJECT_FIELDS}
     result.update(card_snapshot(raw, draft=True))
     result.update(size_pool(raw))
+    if isinstance(raw.get("engine"), dict):
+        result["engine"] = comfy.settings(raw["engine"])
     result["batchMode"] = raw.get("batchMode") or ("hires" if raw.get("enabled") is True else "base")
     if result["batchMode"] not in ("base", "hires", "upscale"):
         raise ValueError("Выберите режим обработки кадра.")
@@ -1629,104 +1627,39 @@ def project_form(raw):
     return result
 
 
+def remove_project_results(pid):
+    session_path(pid).unlink(missing_ok=True)
+    for pattern in (".*.json", ".*.jsonl"):
+        for result in result_folder().glob(pid + pattern):
+            result.unlink()
+    for key in list(RESULTS):
+        if key[1] == pid:
+            del RESULTS[key]
+
+
+def project_store():
+    return storage.ProjectStore(ROOT, project_form, persist_controls, CONTROL_GC.set, remove_project_results)
+
+
 def project_path(pid):
-    if not isinstance(pid, str) or not re.fullmatch("[0-9a-f]{24}", pid):
-        raise ValueError("Выберите проект.")
-    return ROOT / "_editor" / "projects" / (pid + ".json")
+    return project_store().path(pid)
 
 
 def project_data(pid):
-    path = project_path(pid)
-    if not path.is_file() or path.is_symlink():
-        raise ValueError("Не удалось найти проект.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return project_store().data(pid)
 
 
 def read_project(pid):
-    raw = project_data(pid)
-    return dict(id=pid, name=str(raw["name"]), form=project_form(raw["form"]),
-                revision=str(raw["revision"]))
-
-
-def last_project(marker):
-    try:
-        return json.loads(marker.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
-        return ""
+    return project_store().read(pid)
 
 
 def project_command(action, d):
-    directory = ROOT / "_editor" / "projects"
-    marker = ROOT / "_editor" / "last.json"
-    if action == "/project/current":
-        pid = last_project(marker)
-        return dict(project=read_project(pid) if pid and project_path(pid).is_file() else None)
-    if action == "/projects":
-        items = []
-        for path in directory.glob("*.json"):
-            try:
-                record = read_project(path.stem)
-                items.append(dict(id=path.stem, name=record["name"], modified=path.stat().st_mtime))
-            except (ValueError, KeyError, OSError, TypeError, AttributeError):
-                continue
-        items.sort(key=lambda item: item["modified"], reverse=True)
-        return dict(projects=items, last=last_project(marker))
-    pid = d.get("id", "")
-    if action == "/project/open":
-        record = read_project(pid)
-    elif action == "/project/delete":
-        if any(j["info"]["project_id"] == pid for j in WAITING) or (
-                unfinished() and STATE.get("project_id")==pid) or (task_running() and TASK.get("project_id")==pid):
+    if action == "/project/delete":
+        pid = d.get("id", "")
+        if any(j["info"]["project_id"] == pid for j in JOBS.waiting) or (
+                unfinished() and JOBS.series.get("project_id")==pid) or (task_running() and JOBS.task.get("project_id")==pid):
             raise ValueError("Сначала завершите задания этого проекта.")
-        path = project_path(pid)
-        if path.resolve().parent != ROOT.resolve() / "_editor" / "projects":
-            raise ValueError("Папка проектов недоступна.")
-        if read_project(pid)["revision"] != d.get("revision"):
-            raise ValueError("Проект изменился в другом окне. Откройте его заново перед удалением.")
-        if last_project(marker) == pid:
-            save_json(marker, "")
-        path.unlink()
-        session_path(pid).unlink(missing_ok=True)
-        for result in result_folder().glob(pid + ".*.json"):
-            result.unlink()
-        for key in list(RESULTS):
-            if key[1] == pid:
-                del RESULTS[key]
-        CONTROL_GC.set()
-        return {}
-    elif action == "/project/new":
-        save_json(marker, "")
-        return {}
-    else:
-        name = str(d.get("name", "")).strip()
-        if not 1 <= len(name) <= 100:
-            raise ValueError("Укажите название проекта до 100 знаков.")
-        original = project_data(pid) if pid else None
-        if pid:
-            if str(original["revision"]) != d.get("revision"):
-                raise ValueError("Проект изменился в другом окне. Сохраните копию или откройте его заново.")
-        else:
-            pid = secrets.token_hex(12)
-        if any(p["id"] != pid and p["name"].casefold() == name.casefold()
-               for p in project_command("/projects", {})["projects"]):
-            raise ValueError("Такое название уже занято. Укажите другое.")
-        form = project_form(d["form"])
-        if original is not None:
-            previous = original["form"]
-            for field in ("port","model"):
-                if field not in d["form"]:
-                    form[field] = previous.get(field,"")
-        record = dict(id=pid, name=name, form=form, revision=secrets.token_hex(8))
-        persist_controls(c for scene in form["scenes"] for c in scene.get("controls", []))
-        # Library changes and form saves share LOCK. Always keep the latest saved poses,
-        # even when this tab opened the form before a pose was edited in another tab.
-        if original is None and d.get("copy_from"):
-            original = project_data(d["copy_from"])
-        poses = original.get("pose_sets", {}) if original is not None else {}
-        save_json(project_path(pid), dict(record, pose_sets=poses) if poses else record)
-        CONTROL_GC.set()
-    save_json(marker, pid)
-    return record
+    return project_store().command(action, d)
 
 
 SERIES_DIR = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_[a-f0-9]{4}")
@@ -1797,7 +1730,7 @@ def image_directory(series, trash=False, create=False):
     return named_directory(json.loads(marker.read_text(encoding="utf-8")).get("directory"), create)
 
 
-def frame_ref(path):
+def frame_ref(path: Path) -> FrameRef:
     match = FLAT_IMAGE.fullmatch(path.name)
     if match:
         return dict(series=match[1], file=match[2])
@@ -1848,12 +1781,11 @@ def update_tab_frame(series, filename, action):
 
 
 def picture_action(action, d):
-    global last_image
     series, filename = d["series"], d["file"]
     in_trash = action in ("/picture/restore", "/picture/erase")
     image = gallery_file(series, filename, in_trash)
-    if action == "/picture/trash" and ((series, filename) in active_sources or any(
-            source_reference(j.get("data",{})) == dict(series=series,file=filename) for j in WAITING)):
+    if action == "/picture/trash" and ((series, filename) in JOBS.active_sources or any(
+            source_reference(j.get("data",{})) == dict(series=series,file=filename) for j in JOBS.waiting)):
         raise ValueError("Этот кадр в очереди Upscale. Дождитесь обработки или остановите очередь.")
     parent = series_base(series)
     if "project_id" in d and series_project(parent, {})[0] != project_scope(d):
@@ -1901,14 +1833,15 @@ def picture_action(action, d):
             target_note.rename(note)
         raise
     update_tab_frame(series, filename, action)
-    if last_image == image:
-        last_image = None
-        STATE.update(last="", dimensions="")
-    elif in_trash and parent == folder and STATE["done"] and plan:
-        n = STATE["done"]
-        if Path(filename).stem == f"{n:04d}_{plan[n-1]['seed']}":
-            last_image = target
-            STATE["last"] = target.name
+    CONTROL_GC.set()
+    if JOBS.last_image == image:
+        JOBS.last_image = None
+        JOBS.series.update(last="", dimensions="")
+    elif in_trash and parent == JOBS.folder and JOBS.series["done"] and JOBS.plan:
+        n = JOBS.series["done"]
+        if Path(filename).stem == f"{n:04d}_{JOBS.plan[n-1]['seed']}":
+            JOBS.last_image = target
+            JOBS.series["last"] = target.name
     return {}
 
 
@@ -1929,12 +1862,18 @@ def series_project(parent, labels, scoped=True):
         return "", ""
     try:
         meta = json.loads(marker.read_text(encoding="utf-8"))
-        label = str(meta.get("name", ""))[:100]
-        pid = meta.get("id", "")
-        if not isinstance(pid, str) or not re.fullmatch("[0-9a-f]{24}", pid):
-            return "", label
-    except (ValueError, TypeError, OSError, AttributeError):
+    except (ValueError, OSError):
         return "", ""
+    return project_label(meta, labels, scoped)
+
+
+def project_label(meta, labels, scoped):
+    if not isinstance(meta, dict):
+        return "", ""
+    label = str(meta.get("name", ""))[:100]
+    pid = meta.get("id", "")
+    if not isinstance(pid, str) or not re.fullmatch("[0-9a-f]{24}", pid):
+        return "", label
     if pid not in labels:
         try:
             labels[pid] = read_project(pid)["name"] if project_path(pid).is_file() else None
@@ -1946,8 +1885,7 @@ def series_project(parent, labels, scoped=True):
     return pid, labels[pid]
 
 
-@lru_cache(maxsize=8192)
-def png_created_at(path, mtime_ns, size):
+def png_created_at(path):
     # Cache only the timestamp, not the prompt or the decoded image.
     try:
         with Image.open(path, formats=("PNG",)) as image:
@@ -1961,11 +1899,10 @@ def png_created_at(path, mtime_ns, size):
     return None
 
 
-def frame_created_at(path):
+def frame_created_at(path, stat):
     try:
-        stat = path.stat()
         if path.suffix == ".png":
-            stamp = png_created_at(path, stat.st_mtime_ns, stat.st_size)
+            stamp = png_created_at(path)
             if stamp is not None:
                 return stamp
         # Windows assigns a new birth time to copied files. Keep the original
@@ -1975,53 +1912,114 @@ def frame_created_at(path):
         return None
 
 
-def gallery_index(trash=False, project_id=None, *, include_dates=False):
-    if not ROOT.is_dir():
-        return []
-    groups, labels = {}, {}
+def gallery_groups(trash, project_id=None, index=None, projects=None):
+    """Discover both layouts without resolving the same directory for each series."""
     images = safe_directory(ROOT / "Images")
+    series = safe_directory(ROOT / "_editor" / "series")
+    legacy = {d.name: d for d in ROOT.iterdir() if SERIES_DIR.fullmatch(d.name) and d.is_dir()}
     if trash:
         directories = [safe_directory(ROOT / "_trash")]
     else:
         directories = list(images.iterdir()) if images.is_dir() else []
-    # Enumerate each flat directory once, independent of the number of submitted jobs.
+    markers = {name: stat for name, stat in gallery.files(series)
+               if name.endswith((".project.json", ".favorites.json"))}
+    if project_id and not trash:
+        # Read the small series markers first. Older projects can own multiple folders.
+        wanted = set()
+        for filename in markers:
+            if not filename.endswith(".project.json"):
+                continue
+            name = filename.removesuffix(".project.json")
+            if not SERIES_DIR.fullmatch(name):
+                continue
+            meta = indexed_metadata(index, series / name, markers, "project.json", gallery_marker, {})
+            if meta.get("id") == project_id and isinstance(meta.get("directory"), str):
+                wanted.add(meta["directory"])
+                projects[name] = meta
+        directories = [folder for folder in directories if folder.name in wanted]
     for directory in directories:
         if not directory.is_dir() or directory.is_symlink() or directory.resolve() != ROOT.resolve() / directory.relative_to(ROOT):
             continue
-        for path in directory.iterdir():
-            match = FLAT_IMAGE.fullmatch(path.name)
-            if match and path.is_file() and not path.is_symlink():
-                groups.setdefault((match[1], directory), []).append(match[2])
-    for old in ROOT.iterdir():
-        if SERIES_DIR.fullmatch(old.name) and not old.is_symlink() and old.is_dir():
-            directory = image_directory(old.name, trash)
-            if directory.is_dir():
-                files = [p.name for p in directory.iterdir() if IMAGE_FILE.fullmatch(p.name)
-                         and p.is_file() and not p.is_symlink()]
-                if files:
-                    groups[old.name, directory] = files
-    result = []
-    for (name, directory), files in sorted(groups.items(), reverse=True):
+        groups = {}
+        for filename, stat in gallery.files(directory):
+            match = FLAT_IMAGE.fullmatch(filename)
+            if match and match[1] not in legacy and (not project_id or trash or match[1] in projects):
+                groups.setdefault(match[1], {})[match[2]] = stat
+        for name, files in groups.items():
+            yield series / name, directory, files, markers
+    for name, base in legacy.items():
         try:
-            base = series_base(name)
-            if directory != image_directory(name, trash):
+            directory = image_directory(name, trash)
+        except (ValueError, OSError):
+            continue
+        files = {f: stat for f, stat in gallery.files(directory) if IMAGE_FILE.fullmatch(f)}
+        if files:
+            yield base, directory, files, None
+
+
+def indexed_metadata(index, base, markers, filename, load, default):
+    path = series_file(base, filename)
+    if markers is None:
+        if path.is_symlink() or not path.is_file():
+            return default
+        stat = path.stat()
+    else:
+        stat = markers.get(path.name)
+        if stat is None or (filename == "project.json" and stat.st_size > 50000):
+            return default
+    return index.read(base.name + "/" + filename, gallery.stamp(stat), lambda: load(path), type(default))
+
+
+def gallery_marker(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {k: data.get(k, "") for k in ("id", "name", "directory")}
+    except (ValueError, OSError):
+        pass
+    return {}
+
+
+def gallery_index(trash=False, project_id=None, *, include_dates=False):
+    if not ROOT.is_dir():
+        return []
+    # Destructive operations always read the live metadata, never the display index.
+    cache = safe_directory(ROOT / "_editor") / "gallery-v1.sqlite3" if include_dates else None
+    index = gallery.GalleryIndex(cache, trash, project_id)
+    result, labels, projects = [], {}, {}
+    for base, directory, files, markers in gallery_groups(trash, project_id, index, projects):
+        name = base.name
+        prefix = "" if markers is None else name + "_"
+        try:
+            meta = projects.get(name) or indexed_metadata(index, base, markers, "project.json", gallery_marker, {})
+            if prefix and not trash and meta.get("directory") != directory.name:
                 continue
-            pid, label = series_project(base, labels, project_id is not None)
+            pid, label = project_label(meta, labels, project_id is not None)
             if project_id is not None and pid != project_id:
+                index.retain(name + "/favorites.json")
+                for filename in files:
+                    index.retain(name + "/" + filename)
                 continue
             try:
-                favorites = frame_names(base, "favorites.json").intersection(files)
+                favorites = indexed_metadata(index, base, markers, "favorites.json",
+                                              lambda _: sorted(frame_names(base, "favorites.json")), [])
             except (ValueError, OSError):
-                favorites = set()
+                favorites = []
             group = dict(series=name, files=sorted(files, reverse=True), project=label,
-                         project_id=pid, favorites=sorted(favorites))
+                         project_id=pid, favorites=sorted(f for f in favorites if isinstance(f, str) and f in files))
             if include_dates:
-                prefix = "" if base.parent == ROOT else name + "_"
-                group["created"] = {f: frame_created_at(directory / (prefix + f)) for f in files}
-                group["files"].sort(key=lambda f: group["created"][f] or 0, reverse=True)
+                created = {}
+                for filename, stat in files.items():
+                    path = directory / (prefix + filename)
+                    created[filename] = index.read(name + "/" + filename, gallery.stamp(stat),
+                                                   lambda: frame_created_at(path, stat), (float, int))
+                group["created"] = created
+                group["files"].sort(key=lambda f: created[f] or 0, reverse=True)
             result.append(group)
         except (ValueError, OSError):
             continue
+    index.flush()
+    result.sort(key=lambda g: g["series"], reverse=True)
     if include_dates:
         result.sort(key=lambda g: g["created"][g["files"][0]] or 0, reverse=True)
     return result
@@ -2067,6 +2065,8 @@ def draft_from_series(name):
     form = {k: queue[k] for k in ("template", "scenes", "global_loras", "randomize_loras", "hires_loras", "character_list",
                                   "negative", "appearance", "size_pool", "characters_cards", "artists_cards",
                                   "environments_cards") if k in queue}
+    if opts.get("backend") == "comfy" and opts.get("checkpoint"):
+        form["engine"] = comfy.settings(opts)
     form.update(w=width, h=height, count=len(queue["images"]), seed=queue.get("seed", ""),
                 batchMode="upscale" if "upscale" in opts else "hires" if hires else "base",
                 batchReplace=queue.get("replace_loras", False), batchOverride=queue.get("refine_prompt", ""),
@@ -2124,7 +2124,7 @@ def recorded_settings(queue, frame):
     def fields(data, keys):
         return {key: data[key] for key in keys if type(data.get(key)) in (str, int, float, bool)}
 
-    params = fields(opts, ("checkpoint", "model", "sampler", "scheduler", "size", "steps", "guidance"))
+    params = fields(opts, ("checkpoint", "architecture", "variant", "text_encoder", "vae", "shift", "prompt_profile", "model", "sampler", "scheduler", "size", "steps", "guidance"))
     params.update(fields(frame, ("seed", "size", "guidance", "environment", "control_set")))
     if queue.get("lab"):
         params["mode"] = "Тест LoRA"
@@ -2214,7 +2214,7 @@ def gallery_details(data):
     return result
 
 
-TAB_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+TAB_ID = storage.TAB_ID
 
 
 def session_path(pid):
@@ -2268,28 +2268,33 @@ def result_path(owner, pid):
     return result_folder() / f"{pid or 'default'}.{owner}.json"
 
 
-def save_tab_results(owner, pid, tab):
+def save_tab_results(owner, pid, tab, *, frame=None, finished=False):
     # Jobs can finish while the editor is closed or showing a different project.
     # Keep their ordered references independent of the UI's draft writes.
     if not TAB_ID.fullmatch(owner):
         return
     try:
-        data = dict(tab, history=list(tab.get("history", {})))
-        data.pop("save_error", None)
-        atomic_write(result_path(owner, pid), json.dumps(data, ensure_ascii=False).encode())
+        path = result_path(owner, pid)
+        if tab.get("_pending_restore"):
+            # Never replace an unreadable snapshot with just the frames from this session.
+            merge_saved_results(path, pid, tab)
+            frame, finished = None, False
+        storage.save_history(path, tab, atomic_write, frame=frame, finished=finished)
         tab.pop("save_error", None)
-    except (OSError, ValueError, TypeError) as exc:
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
         # A failed history write must never interrupt a running series.
+        diagnostics.report("save-history", exc)
         tab["save_error"] = str(exc)
 
 
-def restore_tab_results(owner, pid):
-    if (owner, pid) in RESULTS:
-        return
-    path = result_path(owner, pid)
-    if not path.is_file() or path.is_symlink():
-        return
-    data = json.loads(path.read_text(encoding="utf-8"))
+def merge_saved_results(path, pid, tab):
+    if path.is_symlink():
+        raise ValueError("Недопустимый путь истории.")
+    if not path.is_file():
+        tab.pop("_pending_restore", None)
+        return False
+    data = storage.read_history(path)
+    damaged = storage.replay_history(path, data)
     history, folders, labels = {}, {}, {}
     for series, name in data.get("history", []):
         if not IMAGE_FILE.fullmatch(name):
@@ -2307,39 +2312,57 @@ def restore_tab_results(owner, pid):
                 history[series, name] = visible
         except (ValueError, OSError):
             continue
-    data["history"] = history
-    data["revision"] = data.get("revision", 0) + 1
-    RESULTS[owner, pid] = data
+    if damaged:
+        changes = storage.journal(path)
+        # Keep a copy of the damaged journal before replacing it with a checkpoint.
+        atomic_write(changes.with_name(f"{changes.name}.{secrets.token_hex(8)}.invalid"), changes.read_bytes())
+    history.update(tab.get("history", {}))
+    revision = max(data.get("revision", 0), tab.get("revision", 0)) + 1
+    data.update(tab)
+    tab.update(data, history=history, revision=revision)
+    tab.pop("_pending_restore", None)
+    return damaged
+
+
+def restore_tab_results(owner, pid):
+    key = owner, pid
+    tab = RESULTS.get(key, {})
+    if key in RESULTS and not tab.get("_pending_restore"):
+        return
+    retry_write = "save_error" in tab
+    try:
+        damaged = merge_saved_results(result_path(owner, pid), pid, tab)
+    except OSError:
+        tab["_pending_restore"] = True
+        RESULTS[key] = tab
+        raise
+    if tab:
+        RESULTS[key] = tab
+    else:
+        RESULTS.pop(key, None)
+    if damaged or retry_write:
+        save_tab_results(owner, pid, tab)
+    if damaged:
+        raise ValueError("Повреждён журнал истории.")
 
 
 def studio_session(action, data):
     pid = project_scope(data) or ""
     if pid and not project_path(pid).is_file():
         raise ValueError("Не удалось найти проект.")
-    path = session_path(pid)
-    if path.is_symlink():
-        raise ValueError("Папка вкладок недоступна.")
-    loading = action == "/studio/load"
-    if loading and not path.exists():
-        return {"session": None}
-    session = json.loads(path.read_text(encoding="utf-8")) if loading else data.get("session")
-    tabs = session.get("tabs") if isinstance(session, dict) else None
-    if not isinstance(tabs, list):
-        raise ValueError("Не удалось прочитать список вкладок.")
-    ids = set()
-    for tab in tabs:
-        if (not isinstance(tab, dict) or not isinstance(tab.get("id"), str)
-                or not TAB_ID.fullmatch(tab["id"]) or tab["id"] in ids
-                or type(tab.get("mode")) is not int or tab["mode"] not in range(4)
-                or not isinstance(tab.get("draft"), dict)):
-            raise ValueError("Некорректные данные вкладки.")
-        ids.add(tab["id"])
-    if session.get("active") not in (ids or {None}):
-        raise ValueError("Не найдена активная вкладка.")
-    if loading:
-        for owner in ids:
-            restore_tab_results(owner, pid)
-        return {"session": session}
+    def restore(owner, project):
+        with LOCK:
+            restore_tab_results(owner, project)
+
+    def commit(path, tabs, encoded):
+        with CONTROL_FILES:
+            persist_session_controls(tabs)
+            atomic_write(path, encoded)
+
+    return storage.session_file(session_path(pid), pid, action, data, restore, commit)
+
+
+def persist_session_controls(tabs):
     # Uploaded maps initially live only in this Python process's temp directory.
     if CONTROL_PREVIEWS:
         temporary = Path(CONTROL_PREVIEWS.name)
@@ -2347,14 +2370,10 @@ def studio_session(action, data):
         for tab in tabs:
             draft = tab["draft"]
             controls = [c for group in draft.get("controls", []) for c in group]
+            controls.extend(draft.get("mossEdit", {}).get("images", []))
             controls.extend(c for scene in draft.get("form", {}).get("scenes", []) for c in scene.get("controls", []))
             keys.update(cards.key(c[k], 64) for c in controls for k in ("map", "source") if c.get(k))
         persist_controls({"map": key} for key in keys if (temporary / (key + ".png")).is_file())
-    encoded = json.dumps(session, ensure_ascii=False, separators=(",", ":")).encode()
-    if len(encoded) > 64000000:
-        raise ValueError("Слишком большой объём данных вкладок.")
-    atomic_write(path, encoded)
-    return {}
 
 
 def release_preview(tab):
@@ -2365,9 +2384,11 @@ def release_preview(tab):
         for key in list(RESULTS):
             if key[0] == tab:
                 if TAB_ID.fullmatch(tab):
-                    result_path(*key).unlink(missing_ok=True)
+                    path = result_path(*key)
+                    storage.journal(path).unlink(missing_ok=True)
+                    path.unlink(missing_ok=True)
                 del RESULTS[key]
-        for job in [TASK.get("job"), STATE.get("job"), *(j["info"] for j in WAITING)]:
+        for job in [JOBS.task.get("job"), JOBS.series.get("job"), *(j["info"] for j in JOBS.waiting)]:
             if job and job["tab"] == tab:
                 job["tab"] = ""
     return {}
@@ -2379,8 +2400,8 @@ def studio_frames(data):
     with LOCK:
         result = RESULTS.get((tab, pid), {})
         latest = result
-        if TASK.get("job", {}).get("tab") == tab and TASK.get("project_id") == pid and TASK.get("result"):
-            latest = TASK
+        if JOBS.task.get("job", {}).get("tab") == tab and JOBS.task.get("project_id") == pid and JOBS.task.get("result"):
+            latest = JOBS.task
         lab = None
         if latest.get("kind") == "lab":
             lab = {k: latest.get(k) for k in ("series","seed","size","done","total","frames","hires_only")}
@@ -2394,7 +2415,7 @@ def source_reference(queue):
     return queue.get("upscale_source") or queue.get("lab_source")
 
 
-def upscale_queue(d):
+def upscale_queue(d: dict) -> ImagePlan:
     """Use the exact selected image. Never repeat a draw or consume the source."""
     path = gallery_file(d.get("series"), d.get("file"))
     if series_project(series_base(d["series"]), {})[0] != (project_scope(d) or ""):
@@ -2409,8 +2430,8 @@ def upscale_queue(d):
         raise ValueError("Для Upscale нужен сохранённый PNG.")
     # An existing Upscale result can be larger than its original prompt dimensions.
     width, height = (int.from_bytes(header[i:i+4], "big") for i in (16,20))
-    if max(width, height) >= 2048:
-        raise ValueError("Кадр уже достиг лимита Upscale в 2048 пикселей.")
+    if max(width, height) >= comfy.registry.UPSCALE_LIMIT:
+        raise ValueError(f"Кадр уже достиг лимита Upscale в {comfy.registry.UPSCALE_LIMIT} пикселей.")
     base = source["options"]
     opts = options(dict(w=width, h=height, steps=base.get("steps"),
                         guidance=frame.get("guidance", base.get("guidance")), **comfy.settings(d),
@@ -2427,10 +2448,6 @@ def upscale_queue(d):
         row.pop(field, None)
     return dict(options=opts, images=[row], source_series=d["series"], hires_loras=adapters,
                 upscale_source=frame_ref(path))
-
-
-def manual_busy():
-    return TASK.get("kind") in ("manual", "lab", "upscale", "video") and "finished" not in TASK
 
 
 def frame_recipe(d):
@@ -2461,6 +2478,8 @@ def frame_recipe(d):
         result.update(comfy.settings(opts))
     if controls := row.get("controls", opts.get("controls")):
         result["controls"] = controls
+    if "moss_edit" in opts:
+        result["moss_edit"] = opts["moss_edit"]
     base = row
     model = opts.get("model","")
     if "upscale" in opts:
@@ -2507,8 +2526,9 @@ def frame_recipe(d):
         result["loras"] = lora_fields(base["loras"])
     if "prompt_parts" in queue:
         result["prompt_parts"] = queue["prompt_parts"]
-        if "environment" in queue:
-            result["environment"] = queue["environment"]
+        for key in ("base_prompt", "environment"):
+            if key in queue:
+                result[key] = queue[key]
         if "manual_prompt" in queue:
             result["manual_prompt"] = queue["manual_prompt"]
             triggers = queue.get("manual_triggers", {})
@@ -2531,8 +2551,8 @@ def first_seed(d):
 def separate_upscale(d, opts, config, rows):
     """Keep the original prompt and adapter draw for each first pass."""
     spec = opts.pop("hires")
-    if spec["denoise"] <= 0 or any(max(map(int, row.get("size", opts["size"]).split("x"))) >= 2048 for row in rows):
-        raise ValueError("Для отдельного Upscale нужен Denoise больше нуля и исходник меньше 2048 px по длинной стороне.")
+    if spec["denoise"] <= 0:
+        raise ValueError("Для отдельного Upscale нужен Denoise больше нуля.")
     opts["upscale"] = spec
     rules = adapter_rules(config.get("hires_loras", []))
     if d.get("replace_loras") is True:
@@ -2550,7 +2570,29 @@ def separate_upscale(d, opts, config, rows):
         rows[i] = final
 
 
-def manual_queue(d):
+def moss_edit_settings(edit, architecture):
+    images = edit.get("images") if isinstance(edit, dict) else None
+    if not isinstance(images, list) or not 1 <= len(images) <= 4:
+        raise ValueError("Добавьте от одного до четырёх референсов MOSS-Image.")
+    weight = edit.get("weight", 1)
+    if type(weight) not in (int, float) or not 0.05 <= weight <= 2:
+        raise ValueError("Вес Edit LoRA должен быть от 0,05 до 2.")
+    refs = []
+    with CONTROL_FILES:
+        for ref in images:
+            role = ref.get("role") if isinstance(ref, dict) else None
+            if not isinstance(role, str) or role not in comfy.REFERENCE_ROLES:
+                raise ValueError("Выберите назначение референса.")
+            try:
+                control_file(ref.get("source"))
+            except ValueError:
+                raise ValueError("Фото для MOSS-Image недоступно. Загрузите его заново.") from None
+            refs.append(dict(source=ref["source"], role=role))
+    comfy.moss_edit_adapter(architecture)
+    return dict(weight=weight, images=refs)
+
+
+def manual_queue(d: dict) -> ImagePlan:
     count = frame_number(d.get("count", 1), "Количество кадров")
     mode = d.get("mode","base")
     if mode not in ("base","hires","upscale"):
@@ -2560,6 +2602,8 @@ def manual_queue(d):
         raise ValueError("Введите промпт.")
     seed = first_seed(d)
     opts = options(dict(d,enabled=mode!="base"))
+    if "moss_edit" in d:
+        opts["moss_edit"] = moss_edit_settings(d["moss_edit"], opts["architecture"])
     if d.get("controls"):
         opts["controls"] = control_settings(d["controls"])
     row = dict(prompt=prompt,seed=seed if seed is not None else RNG.randrange(1,2147483647))
@@ -2574,13 +2618,14 @@ def manual_queue(d):
         raise ValueError("Сократите каждый промпт до 16 000 символов.")
     queue = dict(manual=True,options=opts)
     parts = d.get("prompt_parts")
-    # Older queues used a fourth list entry for free text. Keep the environment named.
+    # Older queues used a fourth entry for free text. Store new blocks by name.
     if (isinstance(parts, list) and len(parts) == 3
             and all(isinstance(part, str) and len(part) <= 16000 for part in parts)):
         queue["prompt_parts"] = parts
-        environment = d.get("environment", "")
-        if isinstance(environment, str) and environment.strip() and len(environment) <= 16000:
-            queue["environment"] = environment
+        for key in ("base_prompt", "environment"):
+            value = d.get(key)
+            if isinstance(value, str) and value.strip() and len(value) <= 16000:
+                queue[key] = value
         if row["prompt"] != prompt:
             queue["manual_prompt"] = prompt
             queue["manual_triggers"] = {item["id"]: item["trigger"] for item in adapters if item.get("trigger")}
@@ -2614,7 +2659,7 @@ def lab_original(data):
     return path, row, opts
 
 
-def comparison_queue(d):
+def comparison_queue(d: dict) -> ImagePlan:
     """Validate every variant before writing a queue or starting the first pass."""
     variants = d.get("variants")
     if not isinstance(variants, list) or not 2 <= len(variants) <= 1000:
@@ -2666,102 +2711,113 @@ def comparison_queue(d):
     return queue
 
 
-def run_manual(target,queue,project):
+def run_manual(target: Path, queue: ImagePlan, project: str) -> None:
     ref = source_reference(queue)
     try:
         source = frozen = None
         if ref:
             source = gallery_file(ref["series"],ref["file"])
             method = queue["options"]["upscale"].get("upscaler") or "latent"
-            frozen = (original_bytes(source), saved_latent(source) if method.lower().strip().startswith("latent") else None)
+            reuse = method.lower().strip().startswith("latent")
+            if reuse and queue["options"].get("architecture"):
+                source_opts = series_queue(ref["series"])["options"]
+                reuse = all(source_opts.get(k) == queue["options"].get(k) for k in ("checkpoint", "architecture", "vae"))
+            frozen = (original_bytes(source), saved_latent(source) if reuse else None)
         for i, row in enumerate(queue["images"]):
             with LOCK:
-                if TASK.get("stop"):
+                if JOBS.task.get("stop"):
                     break
             path, raw=generate_frame(target,i,row,queue["options"],project=project,source=source,frozen=frozen)
             with LOCK:
                 record_result(path,raw)
-                TASK["done"] = i + 1
+                JOBS.task["done"] = i + 1
                 if queue.get("lab"):
                     shown = row if ref else row.get("first_pass", row)
-                    TASK["frames"] = [*TASK["frames"], dict(file=TASK["result"]["file"], loras=shown["loras"])]
+                    JOBS.task["frames"] = [*JOBS.task["frames"], dict(file=JOBS.task["result"]["file"], loras=shown["loras"])]
     except comfy.RenderCancelled:
         pass
     except Exception as exc:
+        diagnostics.report("render", exc, JOBS.task.get("job", {}).get("id", ""))
         with LOCK:
-            TASK["error"]=str(exc)[:900] or "Сбой генерации."
+            JOBS.task["error"]=str(exc)[:900] or "Сбой генерации."
     finally:
         with LOCK:
             if ref:
-                active_sources.discard((ref["series"],ref["file"]))
+                JOBS.active_sources.discard((ref["series"],ref["file"]))
             CONTROL_GC.set()
             finish_task()
 
 
-# Waiting jobs hold prepared inputs, never live editor state. All transitions run under LOCK.
-WAITING = []
-QUEUE = dict(hold=False, error="")
-RESULTS = {}
-STARTS = {"/start": "generation", "/manual/start": "manual", "/upscale/start": "upscale", "/lab/start": "lab", "/video/start": "video"}
+RESULTS: dict[tuple[str, str], TabResult] = {}
 
 
 def task_running():
-    return STATE["busy"] or manual_busy()
+    return JOBS.running()
 
 
 def unfinished():
-    return not STATE.get("cancelled") and STATE["done"] < STATE["total"]
+    return JOBS.unfinished()
 
 
-def queue_snapshot():
-    current = TASK.get("job") if task_running() else None
-    if unfinished() and not STATE["busy"]:
-        current = STATE.get("job")
-    return dict(**QUEUE, current=current, paused=unfinished() and not STATE["busy"],
-                cancelling=bool(current and task_running() and TASK.get("cancelled")),
-                waiting=[job["info"] for job in WAITING])
+def queue_snapshot() -> QueueSnapshot:
+    return JOBS.snapshot()
 
 
 def finish_task():
-    TASK["finished"] = time.monotonic()
-    info = TASK.get("job")
-    if info and info.get("tab") and (TASK.get("result") or TASK.get("clip")):
+    info = JOBS.task.get("job")
+    if info and info.get("tab") and (JOBS.task.get("result") or JOBS.task.get("clip")):
         key = (info["tab"], info["project_id"])
         previous = RESULTS.pop(key, {})
-        RESULTS[key] = {k:TASK[k] for k in ("kind","result","series","frames","size","seed","done","total","hires_only","clip") if k in TASK}
-        for field in ("result","clip","history","revision"):
+        RESULTS[key] = {k:JOBS.task[k] for k in ("kind","result","series","frames","size","seed","done","total","hires_only","clip") if k in JOBS.task}
+        for field in ("result","clip","history","revision","save_error","_pending_restore"):
             if field not in RESULTS[key] and field in previous:
                 RESULTS[key][field] = previous[field]
-        save_tab_results(*key, RESULTS[key])
-    state = STATE if TASK["kind"] == "generation" else TASK
-    if state.get("error") and WAITING:
-        QUEUE.update(hold=True, error=state["error"])
-    advance_queue()
+        save_tab_results(*key, RESULTS[key], finished=True)
+    JOBS.finish(launch_job)
 
 
-def advance_queue():
-    if task_running() or unfinished() or QUEUE["hold"] or not WAITING:
+def validate_adapters(data: ImagePlan, arch: str) -> None:
+    if arch == "unknown":
         return
-    job = WAITING.pop(0)
-    try:
-        launch_job(job)
-    except Exception as exc:
-        QUEUE.update(hold=True, error=job["info"]["name"] + " · " + str(exc)[:800])
+    loras, controls = set(), set()
+    for row in data["images"]:
+        for stage in (row, row.get("first_pass") or {}):
+            loras.update(a["id"] for a in stage.get("loras", []) if a.get("weight"))
+            controls.update(c["model"] for c in stage.get("controls", []))
+    controls.update(c["model"] for c in data["options"].get("controls", []))
+    if not controls and not loras:
+        return
+    dirs = comfy.model_dirs()
+    if controls and not comfy.registry.PROFILES[arch]["features"]["control"]:
+        raise ValueError("Отключите ControlNet. Он несовместим с выбранной архитектурой.")
+    for name in controls:
+        comfy.check_adapter(dirs, "controlnet", name, arch)
+    if loras:
+        adapters = comfy.catalog()
+        for name in loras:
+            comfy.check_adapter(dirs, "loras", comfy.adapter_filename(name, adapters), arch)
 
 
-def prepare_job(action, d):
+def prepare_job(action: str, d: dict, *, project: str | None = None) -> Job:
     kind = STARTS[action]
+    if "moss_edit" in d and kind != "manual":
+        raise ValueError("Референсы MOSS-Image доступны только в обычной генерации.")
     pid = project_scope(d) or ""
-    project = read_project(pid)["name"] if pid else ""
+    if project is None:
+        project = read_project(pid)["name"] if pid else ""
     label = str(d.get("tab_name") or project or "Без проекта")[:100]
-    info = dict(id=secrets.token_hex(8), name=label, tab=str(d.get("tab_id",""))[:48],
-                kind=kind, project_id=pid)
-    job = dict(info=info, project=project)
+    info = JobInfo(id=secrets.token_hex(8), name=label, tab=str(d.get("tab_id", ""))[:48],
+                   kind=kind, project_id=pid, total=1)
     if kind == "video":
-        job["video"] = prepare_video(d)
-        info["total"] = 1
-        job["bytes"] = len(job["video"][1] or b"")
-        return job
+        video = prepare_video(d)
+        return VideoJob(info=info, project=project, video=video, bytes=len(video[1] or b""))
+    model = comfy.describe_model(comfy.settings(d)["checkpoint"], comfy.model_dirs())
+    resolved = comfy.resolve(d, item=model)
+    d = {**d, **resolved}
+    defaults = model["defaults"]
+    for field in ("steps", "guidance"):
+        if d.get(field) in ("", None):
+            d[field] = defaults[field]
     if kind == "generation":
         count = frame_number(d.get("count"), "Количество генераций")
         mode = d.get("mode", "hires" if d.get("enabled") is True else "base")
@@ -2780,14 +2836,17 @@ def prepare_job(action, d):
         opts = series_options(dict(d, enabled=mode!="base"), config, rows)
         if mode=="upscale":
             separate_upscale(d, opts, config, rows)
-        job["limit"] = 1 if d.get("single") is True else None
-        job["config"] = config
         data = dict(**config, options=opts, images=rows)
     elif kind == "upscale":
         data = upscale_queue(d)
     else:
         data = comparison_queue(d) if kind == "lab" else manual_queue(d)
-    prefix = quality_prompt(d)
+    opts = data["options"]
+    upscale = opts.get("upscale") or opts.get("hires")
+    for size in {row.get("size", opts["size"]) for row in data["images"]}:
+        comfy.registry.output_size(resolved["architecture"], *map(int, size.split("x")), upscale)
+    validate_adapters(data, resolved["architecture"])
+    prefix = quality_prompt(d) if resolved["prompt_profile"] == "legacy" else ""
     if prefix:
         # Validate both passes before enqueueing. Resuming reuses the saved prefix.
         for row in data["images"]:
@@ -2797,116 +2856,111 @@ def prepare_job(action, d):
     if len(raw) > 64000000:
         raise ValueError("Слишком большая серия. Сократите промпт или количество кадров.")
     info["total"] = len(data["images"])
-    job.update(data=data, raw=raw, bytes=len(raw))
+    job = ImageJob(info=info, project=project, data=data, raw=raw, bytes=len(raw))
+    if kind == "generation":
+        job["limit"] = 1 if d.get("single") is True else None
+        job["config"] = config
     return job
 
 
-def launch_job(job):
-    global plan, folder, last_image
+def launch_job(job: Job) -> None:
+    """Commit a launch only once Thread.start succeeds. Called with LOCK held."""
     info = job["info"]
     kind, pid, project = info["kind"], info["project_id"], job["project"]
-    if kind == "video":
-        params, raw, template, profile = job["video"]
-        begin_task("video")
-        TASK.update(job=info,total=1,done=0,error="",size=params["size"],seed=params["seed"],prompt=params["prompt"],
-                    project_id=pid,backend=profile["label"],frames=params["frames"],fps=params["fps"])
-        try:
-            threading.Thread(target=run_video,args=(dict(params,project_id=pid),raw,template),daemon=True).start()
-        except Exception:
-            TASK["finished"] = time.monotonic()
-            raise
-        return
-    queue = job["data"]
-    ref = source_reference(queue)
-    if ref:
-        gallery_file(ref["series"],ref["file"])
-    target = new_series(pid, project)
-    persist_controls(queue["options"].get("controls", []))
-    persist_controls(c for scene in queue.get("scenes", []) for c in scene.get("controls", []))
-    atomic_write(series_file(target, "queue.json"), job["raw"])
-    if kind == "generation":
-        plan, folder, last_image = queue["images"], target, None
-        STATE.clear()
-        STATE.update(done=0,total=len(plan),**job["config"],options=queue["options"],project_id=pid,
-                     project_name=project,folder=str(image_directory(folder.name)),last="",dimensions="",job=info,busy=False)
-        run_series(job["limit"])
-        return
-    begin_task(kind)
-    TASK.update(job=info,series=target.name, project=project, project_id=pid, total=len(queue["images"]), done=0,
-                seed=queue["images"][0]["seed"], size=queue["options"]["size"],
-                spec=queue["options"].get("upscale") or queue["options"].get("hires"))
-    if kind == "lab":
-        TASK["frames"] = []
-    if ref:
-        TASK.update(hires_only=True, source=ref)
-        active_sources.add((ref["series"],ref["file"]))
+    previous = JOBS.task, JOBS.series, JOBS.plan, JOBS.folder, JOBS.last_image
+    target = ref = None
     try:
-        threading.Thread(target=run_manual,args=(target,queue,project),daemon=True).start()
-    except Exception:
+        JOBS.task = {}
+        if "video" in job:
+            params, raw, template, profile = job["video"]
+            begin_task(kind)
+            JOBS.task.update(job=info, total=1, done=0, error="", size=params["size"], seed=params["seed"],
+                        prompt=params["prompt"], project_id=pid, backend=profile["label"],
+                        frames=params["frames"], fps=params["fps"])
+            threading.Thread(target=run_video, args=(dict(params, project_id=pid), raw, template), daemon=True).start()
+            return
+        queue = job["data"]
+        ref = source_reference(queue)
         if ref:
-            active_sources.discard((ref["series"],ref["file"]))
-        TASK["finished"]=time.monotonic()
-        TASK["error"]="Не удалось запустить генерацию."
+            gallery_file(ref["series"], ref["file"])
+        persist_controls(queue["options"].get("controls", []))
+        if "moss_edit" in queue["options"]:
+            persist_controls(queue["options"]["moss_edit"]["images"])
+        persist_controls(c for scene in queue.get("scenes", []) for c in scene.get("controls", []))
+        target = new_series(pid, project)
+        atomic_write(series_file(target, "queue.json"), job["raw"])
+        if kind == "generation":
+            JOBS.plan, JOBS.folder, JOBS.last_image = queue["images"], target, None
+            JOBS.series = dict(done=0, total=len(JOBS.plan), **job["config"], options=queue["options"],
+                               project_id=pid, project_name=project, folder=str(image_directory(JOBS.folder.name)),
+                               last="", dimensions="", job=info, busy=False)
+            run_series(job["limit"])
+            return
+        begin_task(kind)
+        JOBS.task.update(job=info, series=target.name, project=project, project_id=pid, total=len(queue["images"]), done=0,
+                    seed=queue["images"][0]["seed"], size=queue["options"]["size"],
+                    spec=queue["options"].get("upscale") or queue["options"].get("hires"))
+        if kind == "lab":
+            JOBS.task["frames"] = []
+        if ref:
+            JOBS.task.update(hires_only=True, source=ref)
+            JOBS.active_sources.add((ref["series"], ref["file"]))
+        threading.Thread(target=run_manual, args=(target, queue, project), daemon=True).start()
+    except Exception:
+        JOBS.task, JOBS.series, JOBS.plan, JOBS.folder, JOBS.last_image = previous
+        if ref:
+            JOBS.active_sources.discard((ref["series"], ref["file"]))
+        if target is not None:
+            # Only the two metadata files reserved for this attempt belong to us.
+            for name in ("queue.json", "project.json"):
+                try:
+                    series_file(target, name).unlink(missing_ok=True)
+                except OSError as exc:
+                    print("Не удалось убрать метаданные серии:", exc, file=sys.stderr)
         raise
 
 
 def run_series(limit):
-    stop_at = min(len(plan), STATE["done"] + limit) if limit else len(plan)
-    STATE.update(busy=True, stop=False, error="", stop_at=stop_at)
+    stop_at = min(len(JOBS.plan), JOBS.series["done"] + limit) if limit else len(JOBS.plan)
+    JOBS.series.update(busy=True, stop=False, error="", stop_at=stop_at)
     begin_task("generation")
-    TASK.update(job=STATE["job"],project_id=STATE["project_id"],series=folder.name)
+    JOBS.task.update(job=JOBS.series["job"],project_id=JOBS.series["project_id"],series=JOBS.folder.name)
     try:
         threading.Thread(target=run,args=(stop_at,),daemon=True).start()
     except Exception as exc:
-        STATE.update(busy=False, error=str(exc))
-        TASK["finished"] = time.monotonic()
+        JOBS.series.update(busy=False, error=str(exc))
+        JOBS.task["finished"] = time.monotonic()
         raise
 
 
-def queue_command(action, d):
-    if action in STARTS:
-        job = prepare_job(action,d)
-        # An explicit start on an empty, held queue runs just this job. Never skip a waiting job.
-        if task_running() or unfinished() or WAITING or (QUEUE["hold"] and d.get("start_if_empty") is not True):
-            if len(WAITING) >= 64 or sum(j["bytes"] for j in WAITING)+job["bytes"] > 128*1024*1024:
-                raise ValueError("Очередь заполнена. Дождитесь завершения задач.")
-            WAITING.append(job)
-        else:
-            launch_job(job)
-        snap = task_snapshot()
-        snap["accepted"] = job["info"]
-        if action == "/lab/start":
-            snap["accepted"]["seed"] = job["data"]["images"][0]["seed"]
-        return dict(STATE,task=snap) if action == "/start" else snap
-    if action == "/queue/remove":
-        job = next((j for j in WAITING if j["info"]["id"] == d.get("id")),None)
-        if job is None:
-            raise ValueError("Задача уже запущена или удалена.")
-        WAITING.remove(job)
-    elif action == "/queue/hold":
-        QUEUE.update(hold=d.get("hold") is True,error="")
-    elif action == "/queue/cancel" and task_running():
-        job = TASK.get("job")
-        if not job or job["id"] != d.get("id") or job["kind"] not in ("generation", "manual", "lab", "upscale"):
-            raise ValueError("Активная серия уже сменилась.")
-        TASK.update(stop=True, cancelled=True)
-        if job["kind"] == "generation":
-            STATE.update(stop=True, cancelled=True)
-        if live_request is not None:
-            live_request["cancel_event"].set()
-    elif action in ("/queue/resume","/queue/discard","/queue/cancel"):
-        if task_running() or not unfinished() or STATE["job"]["id"] != d.get("id"):
-            raise ValueError("Состояние серии изменилось.")
-        if action == "/queue/resume":
-            run_series(None)
-        else:
-            STATE.update(cancelled=True,error="",stop_at=None)
-            del plan[STATE["done"]:]
-            CONTROL_GC.set()
-    else:
-        raise ValueError("Неизвестная команда очереди.")
-    advance_queue()
-    return task_snapshot()
+def discard_series():
+    del JOBS.plan[JOBS.series["done"]:]
+    CONTROL_GC.set()
+
+
+def submit_job(action, data):
+    # Serialize submissions, but let status, cancellation and the active worker run
+    # while we query ComfyUI, parse model headers and build the frozen plan.
+    with SUBMISSIONS:
+        with LOCK:
+            pid = project_scope(data)
+            project = read_project(pid)["name"] if pid else ""
+        job = prepare_job(action, data, project=project)
+        with LOCK:
+            pid = job["info"]["project_id"]
+            if pid:
+                job["project"] = project_data(pid)["name"]
+            ref = source_reference(job.get("data", {}))
+            if ref:
+                gallery_file(ref["series"], ref["file"])
+                if series_project(series_base(ref["series"]), {})[0] != pid:
+                    raise ValueError("Выберите кадр текущего проекта.")
+            JOBS.submit(job, launch_job, start_if_empty=data.get("start_if_empty") is True)
+            snap = task_snapshot()
+            snap["accepted"] = job["info"]
+            if action == "/lab/start":
+                snap["accepted"]["seed"] = job["data"]["images"][0]["seed"]
+            return dict(JOBS.series, task=snap) if action == "/start" else snap
 
 
 def interface_theme():
@@ -2917,6 +2971,19 @@ def interface_theme():
     except (ValueError, OSError):
         pass
     return "dark"
+
+
+# Only these fixed switches may be passed to a Genesect-managed ComfyUI process.
+GPU_PROFILES = {
+    "standard": ("--cache-none", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2"),
+    "reserve": ("--cache-none", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "4"),
+    "cache": ("--cache-lru", "4", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2"),
+}
+
+
+def gpu_options():
+    profile = interface_preferences().get("gpuProfile")
+    return GPU_PROFILES.get(profile, GPU_PROFILES["standard"]) if isinstance(profile, str) else GPU_PROFILES["standard"]
 
 
 def interface_preferences():
@@ -2961,19 +3028,19 @@ def engine_settings():
 
 
 def run_video(params, raw, template):
-    global live_request
     try:
         with LOCK:
-            live_request = {}
-        path = video.render(dict(params,template=template), raw, live_request)
+            JOBS.live_request = {}
+        path = video.render(dict(params,template=template), raw, JOBS.live_request)
         with LOCK:
-            TASK.update(done=1,clip=path.name)
+            JOBS.task.update(done=1,clip=path.name)
     except Exception as exc:
+        diagnostics.report("render", exc, JOBS.task.get("job", {}).get("id", ""))
         with LOCK:
-            TASK["error"] = str(exc)[:950] or "Сбой генерации видео."
+            JOBS.task["error"] = str(exc)[:950] or "Сбой генерации видео."
     finally:
         with LOCK:
-            live_request = None
+            JOBS.live_request = None
             finish_task()
 
 
@@ -2993,8 +3060,8 @@ def video_command(action,d):
                 raise ValueError("Удалить можно только готовый ролик.")
             path.unlink()
             recipe.unlink()
-            if TASK.get("clip") == name:
-                TASK.pop("clip")
+            if JOBS.task.get("clip") == name:
+                JOBS.task.pop("clip")
             for key, result in RESULTS.items():
                 if result.get("clip") == name:
                     result.pop("clip")
@@ -3009,7 +3076,7 @@ def video_command(action,d):
     raise ValueError("Неизвестная команда видео.")
 
 
-def prepare_video(d):
+def prepare_video(d: dict) -> VideoInput:
     params=video.settings(d)
     template=params["prompt"]
     params["prompt"]=draw(compile_template(template)[0])
@@ -3106,12 +3173,21 @@ def negative_presets(data):
 def command(action, d):
     if DESKTOP and action.startswith("/mobile/"):
         return MOBILE.command(sys.modules[__name__], action.removeprefix("/mobile/"), d)
+    if action == "/model-catalog/header":
+        tensors = d.get("tensors")
+        if not isinstance(tensors, dict):
+            raise ValueError("Нет заголовка SafeTensors.")
+        arch = comfy.registry.detect(tensors)
+        return dict(architecture=arch, label=comfy.registry.PROFILES[arch]["label"])
     if action.startswith("/model-catalog/"):
         return MODEL_CATALOG.command(action.removeprefix("/model-catalog/"), d, ROOT / "_editor" / "model-keys")
     if action == "/prompt/presets":
         return negative_presets(d)
     if action.startswith("/prompt/openai/"):
         return genesect_openai.settings(ROOT / "_editor" / "model-keys", action.removeprefix("/prompt/openai/"), d)
+    if action in ("/prompt/improve", "/prompt/negative") and d.get("prompt_profile") in genesect_adaptive.STYLES:
+        return genesect_adaptive.improve(ASSISTANT, d, task_running, action.endswith("/negative"),
+                                         ROOT / "_editor" / "model-keys")
     if action == "/prompt/negative":
         return ASSISTANT.improve(d, task_running, negative=True, key_folder=ROOT / "_editor" / "model-keys")
     if action == "/prompt/models":
@@ -3129,6 +3205,9 @@ def command(action, d):
         text = d.get("prompt")
         if not isinstance(text, str) or len(text) > 16000:
             raise ValueError("Проверьте длину промпта.")
+        if d.get("prompt_profile") in genesect_adaptive.STYLES:
+            words = genesect_adaptive.STYLES[d["prompt_profile"]][0]
+            return dict(count=len(text.split()), soft_limit=words, block_count=len(str(d.get("block_prompt","")).split()))
         result = {"count": clip_token_count(with_quality({"prompt": text}, quality_prompt(d))["prompt"]),
                   "soft_limit": FINAL_CLIP_LIMIT}
         if "block_prompt" in d:
@@ -3163,7 +3242,7 @@ def command(action, d):
             raise ValueError("Выберите карточку.")
         with LOCK:
             pinned = set()
-            for form in [STATE, *(job.get("data") or {} for job in WAITING)]:
+            for form in [JOBS.series, *(job.get("data") or {} for job in JOBS.waiting)]:
                 for kind in cards.KINDS:
                     pinned.update(c.get("avatar") for c in form.get(kind + "_cards", []))
                 pinned.update(scene.get("cover") for scene in form.get("scenes", []))
@@ -3180,18 +3259,28 @@ def command(action, d):
     if action.startswith("/video/") and action!="/video/start":
         return video_command(action,d)
     if action=="/control/models":
-        return dict(models=comfy.control_models())
+        models = comfy.control_models()
+        arch = d.get("architecture")
+        if arch in comfy.registry.PROFILES and arch != "unknown":
+            dirs = comfy.model_dirs()
+            models = [name for name in models if comfy.adapter_compatible(dirs, "controlnet", name, arch)]
+        return dict(models=models)
     if action == "/control/pose":
         return dict(pose=map_pose(d.get("map")))
     if action in ("/start","/resume","/manual/start","/lab/start","/upscale/start"):
         # Use the submitting tab’s setting. Older clients may omit the sampler.
         sampler=d.get("sampler") or engine_settings()["sampler"]
+        if action == "/resume" and JOBS.series.get("options", {}).get("architecture"):
+            sampler=JOBS.series["options"]["sampler"]
         if sampler not in comfy.choices("KSampler","sampler_name"):
             raise ValueError(f"Сэмплер {sampler} недоступен. Выберите другой в настройках ComfyUI.")
         d=dict(d,sampler=sampler)
-    if action in STARTS or action.startswith("/queue/"):
+    if action in STARTS:
+        return submit_job(action, d)
+    if action.startswith("/queue/"):
         with LOCK:
-            return queue_command(action,d)
+            JOBS.command(action, d, launch=launch_job, resume=run_series, discard=discard_series)
+            return task_snapshot()
     if action == "/system/resources":
         from genesect_resources import monitor
         return monitor.sample()
@@ -3199,6 +3288,7 @@ def command(action, d):
         return dict(methods=comfy.upscale_methods())
     if action=="/engine/info":
         info=comfy.info()
+        info["moss_edit"] = comfy.moss_edit_status()
         info["checkpoints"]=[m for m in info["checkpoints"] if not Path(m).name.lower().startswith(("ltxv-","ltx-video-"))]
         return info
     if action in ("/engine/get","/engine/save"):
@@ -3208,7 +3298,13 @@ def command(action, d):
                 prefs=comfy.settings(d)
                 save_json(path,prefs)
                 return prefs
-            return engine_settings()
+            prefs = engine_settings()
+            if "architecture" not in prefs:
+                item = comfy.describe_model(prefs["checkpoint"], comfy.model_dirs())
+                prefs.update({k:item[k] for k in ("architecture", "variant", "prompt_profile")})
+                prefs["prompt_auto"] = True
+                prefs["defaults"] = item["defaults"]
+            return prefs
     if action == "/layout/preferences":
         changes = d.get("changes")
         if not isinstance(changes, dict) or len(changes) > 160:
@@ -3218,6 +3314,8 @@ def command(action, d):
             for key, value in changes.items():
                 if not re.fullmatch(r"[a-zA-Z0-9._:-]{1,140}", key) or len(json.dumps(value, ensure_ascii=False)) > 48000:
                     raise ValueError("Недопустимый параметр интерфейса.")
+                if key == "gpuProfile" and value is not None and (not isinstance(value, str) or value not in GPU_PROFILES):
+                    raise ValueError("Неизвестный профиль видеопамяти.")
                 if key == "qualityPrompt" and value is not None:
                     normalize_quality_prompt(value)
                 if value is None:
@@ -3263,15 +3361,20 @@ def command(action, d):
         return frame_recipe(d)
     if action in ("/lab/stop", "/manual/stop"):
         with LOCK:
-            if manual_busy() and TASK.get("kind")!="video" and action == f"/{TASK['kind']}/stop" and TASK["series"] == d.get("series"):
-                TASK["stop"] = True
+            if JOBS.manual_busy() and JOBS.task.get("kind")!="video" and action == f"/{JOBS.task['kind']}/stop" and JOBS.task["series"] == d.get("series"):
+                JOBS.task["stop"] = True
             return task_snapshot()
     if action == "/task":
         return task_status(d)
     if action == "/gallery":
-        with LOCK:
-            return dict(groups=gallery_index(d.get("trash") is True, project_scope(d), include_dates=True))
-    if action in ("/trash/summary", "/trash/empty"):
+        pid, trash = project_scope(d), d.get("trash") is True
+        if "limit" in d:
+            scope = (ROOT, pid, trash, d.get("mode") == "favorites")
+            return GALLERY_PAGES.page(scope, d, lambda: gallery_index(trash, pid, include_dates=True))
+        return dict(groups=gallery_index(trash, pid, include_dates=True))
+    if action == "/trash/summary":
+        return trash_action(action, d)
+    if action == "/trash/empty":
         with LOCK:
             return trash_action(action, d)
     if action in ("/picture/favorite", "/picture/trash", "/picture/restore", "/picture/erase"):
@@ -3280,19 +3383,23 @@ def command(action, d):
     if action == "/series/draft":
         return draft_from_series(d["series"])
     if action in ("/studio/load", "/studio/save"):
-        with LOCK:
+        with SESSION_LOCK:
             return studio_session(action, d)
     if action == "/studio/frames":
         return studio_frames(d)
     if action == "/studio/release":
-        return release_preview(d.get("tab_id"))
+        with SUBMISSIONS:
+            return release_preview(d.get("tab_id"))
     if action == "/picture":
         return gallery_details(d)
     if action in ("/projects", "/project/current", "/project/open", "/project/save", "/project/new", "/project/delete"):
-        with LOCK:
+        with SESSION_LOCK, LOCK:
             return project_command(action, d)
     if action == "/loras":
-        return lora_catalog()
+        arch = d.get("architecture", "unknown")
+        if "style_family" in d:
+            arch = cards.style_architecture(d["style_family"])
+        return lora_catalog(arch)
     with LOCK:
         if action == "/validate":
             cast, *_ = compile_scenes(d)
@@ -3310,13 +3417,13 @@ def command(action, d):
                     "scene_loras": [row.get("loras") for row in rows],
                     "characters": [row.get("characters") for row in rows], "combinations": ways}
         if action == "/pause":
-            if d.get("job_id") and d["job_id"] != STATE.get("job",{}).get("id"):
+            if d.get("job_id") and d["job_id"] != JOBS.series.get("job",{}).get("id"):
                 raise ValueError("Активная серия уже сменилась.")
-            if STATE["busy"]:
-                STATE["stop"] = True
-        elif action == "/folder" and (folder or TASK.get("series")):
-            series = TASK.get("result", {}).get("series") or TASK.get("series")
-            directory = image_directory(series or folder.name)
+            if JOBS.series["busy"]:
+                JOBS.series["stop"] = True
+        elif action == "/folder" and (JOBS.folder or JOBS.task.get("series")):
+            series = JOBS.task.get("result", {}).get("series") or JOBS.task.get("series")
+            directory = image_directory(series or JOBS.folder.name)
             if sys.platform == "win32":
                 os.startfile(str(directory))
             else:
@@ -3324,20 +3431,26 @@ def command(action, d):
         elif action == "/resume":
             if task_running() or not unfinished():
                 raise ValueError("Нет приостановленной серии.")
-            if "project_id" in d and d["project_id"] != STATE.get("project_id", ""):
+            if "project_id" in d and d["project_id"] != JOBS.series.get("project_id", ""):
                 raise ValueError("Для продолжения выберите проект, в котором запущена генерация.")
-            if STATE["options"]["sampler"]!=sampler:
+            if JOBS.series["options"]["sampler"]!=sampler:
                 # Preserve the actual sampler for completed images when resuming with new settings.
-                queue=series_queue(folder.name)
-                for row in queue["images"][:STATE["done"]]:
-                    row.setdefault("sampler",STATE["options"]["sampler"])
+                queue=series_queue(JOBS.folder.name)
+                for row in queue["images"][:JOBS.series["done"]]:
+                    row.setdefault("sampler",JOBS.series["options"]["sampler"])
                 queue["options"]["sampler"]=sampler
-                save_json(series_file(folder, "queue.json"),queue)
-                STATE["options"]["sampler"]=sampler
+                save_json(series_file(JOBS.folder, "queue.json"),queue)
+                JOBS.series["options"]["sampler"]=sampler
             run_series(None)
         elif action != "/state":
             raise ValueError("Неизвестная команда.")
-        return dict(STATE, task=task_snapshot())
+        return dict(JOBS.series, task=task_snapshot())
+
+
+EDITOR_MODULES = ("api", "dom", "layout", "sizes", "scenes", "gallery", "controls", "references", "pose", "lab", "video")
+EDITOR_FEATURES = ("editor.js", "workspace.js", "cards.js", "animadex.js", "tagger.js", "assistant.js",
+                   "prompt-tags.js", "model-catalog.js", "mobile-share.js")
+EDITOR_SCRIPTS = tuple("editor/" + name + ".js" for name in EDITOR_MODULES)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -3352,7 +3465,8 @@ class Handler(BaseHTTPRequestHandler):
         embedded = self.path == "/workspace"
         self.send_header("X-Frame-Options","SAMEORIGIN" if embedded else "DENY")
         self.send_header("X-Content-Type-Options","nosniff")
-        self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors " + ("'self'" if embedded else "'none'") + "; form-action 'none'")
+        scripts = "'unsafe-inline' 'self'" if embedded else "'unsafe-inline'"
+        self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src " + scripts + "; frame-ancestors " + ("'self'" if embedded else "'none'") + "; form-action 'none'")
         try:
             self.end_headers()
             self.wfile.write(data)
@@ -3376,9 +3490,11 @@ class Handler(BaseHTTPRequestHandler):
         def read(name):
             return (ui / name).read_text(encoding="utf-8")
 
+        if self.path[1:] in EDITOR_SCRIPTS or (DEV and self.path[1:] in EDITOR_FEATURES):
+            return self.send_data(read(self.path[1:]).encode(), "text/javascript; charset=utf-8")
         if DEV and self.path == "/__dev":
             names = ("shell.css","editor.css","workspace.css","cards.css","animadex.css","tagger.css","assistant.css","prompt-tags.css","model-catalog.css","model-catalog.js","shell.js","editor.js",
-                     "workspace.js","cards.js","animadex.js","tagger.js","assistant.js","prompt-tags.js","index.html","workspace.html","icon.svg","manaphy.svg","styles.json")
+                     "workspace.js","cards.js","animadex.js","tagger.js","assistant.js","prompt-tags.js","index.html","workspace.html","icon.svg","manaphy.svg","styles.json","mobile-share.js","qr.js") + EDITOR_SCRIPTS
             stamps = [str((ui / name).stat().st_mtime_ns) for name in names]
             return self.send_data(json.dumps(stamps).encode(), "application/json")
         if DEV and self.path in ("/__shell.css", "/__editor.css"):
@@ -3404,8 +3520,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_data(preview, "image/webp")
         if self.path == "/workspace":
             page = read("workspace.html").replace("EDITOR_CSS", read("editor.css")+"\n"+read("workspace.css")+"\n"+read("cards.css")+"\n"+read("animadex.css")+"\n"+read("tagger.css")+"\n"+read("assistant.css")+"\n"+read("prompt-tags.css")+"\n"+read("model-catalog.css"))
-            page = page.replace("EDITOR_JS", read("editor.js").replace("STUDIO_JS", read("workspace.js")+"\n"+read("animadex.js")+"\n"+read("tagger.js")+"\n"+read("assistant.js")+"\n"+read("prompt-tags.js")+"\n"+read("model-catalog.js")).replace("CARDS_JS", read("cards.js")))
-            page = page.replace("MOBILE_SHARE_JS", read("qr.js")+"\n"+read("mobile-share.js"))
+            entry = "import '/editor.js';" if DEV else read("editor.js")
+            page = page.replace("EDITOR_JS", entry).replace("QR_JS", read("qr.js"))
+            groups = []
+            for title, families in cards.STYLE_GROUPS.items():
+                options = "".join(
+                    f'<option value="{key}" data-profiles="{" ".join(cards.STYLE_PROFILES[key])}">{html.escape(label)}</option>'
+                    for key, label in families.items())
+                groups.append(f'<optgroup label="{html.escape(title)}">{options}</optgroup>')
+            page = page.replace("STYLE_FAMILIES_HERE", "".join(groups))
             page = page.replace("STYLE_PRESETS_HERE", read("styles.json").replace("<", "\\u003c"))
             page = page.replace("TOKEN_HERE", TOKEN).replace("THEME_HERE", interface_theme())
             page = page.replace("WAN5_NEGATIVE_HERE", html.escape(video.WAN5_NEGATIVE))
@@ -3419,7 +3542,7 @@ class Handler(BaseHTTPRequestHandler):
             page = page.replace("PRO_STEPS_HERE", str(video.PROFILES["wan5b_pro"]["steps"]))
             page = page.replace("LORA_MAX_HERE", str(LORA_MAX_WEIGHT))
             page = page.replace("SCENE_SET_LIMIT_HERE", str(SCENE_SET_LIMIT))
-            return self.send_data(page.replace("HEIGHTS_HERE", json.dumps(interface_heights())).encode(),"text/html; charset=utf-8")
+            return self.send_data(page.replace("HEIGHTS_HERE", json.dumps(interface_heights()).replace("<", "\\u003c")).encode(),"text/html; charset=utf-8")
         if self.path.startswith(("/avatar/"+TOKEN+"/", "/animadex/"+TOKEN+"/")):
             try:
                 digest = self.path.split("/", 3)[3]
@@ -3434,7 +3557,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
         if self.path.startswith("/preview/"+TOKEN+"/"):
             with LOCK:
-                preview = live_request and live_request.get("preview")
+                preview = JOBS.live_request and JOBS.live_request.get("preview")
             if not preview or self.path.split("/", 3)[3] != preview[0]:
                 return self.send_data(b"", "application/octet-stream", 204)
             return self.send_data(preview[2], preview[1])
@@ -3456,6 +3579,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(raw,"image/png")
             except (ValueError,OSError):
                 return self.send_error(404)
+        if self.path.startswith(("/thumb/gallery/" + TOKEN + "/", "/thumb/trash/" + TOKEN + "/")):
+            try:
+                _, _, area, _, series, filename = self.path.split("/")
+                path = gallery_file(series, filename, area == "trash")
+                blob = THUMBNAILS.get(path)
+            except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+                return self.send_error(404)
+            return self.send_data(blob, "image/webp")
         if self.path.startswith(("/gallery/" + TOKEN + "/", "/trash/" + TOKEN + "/")):
             try:
                 _, area, _, series, filename = self.path.split("/")
@@ -3465,7 +3596,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(404)
             return self.send_data(blob, "image/" + ("jpeg" if path.suffix==".jpg" else path.suffix[1:]))
         with LOCK:
-            p = last_image
+            p = JOBS.last_image
             if p and self.path == "/last/"+p.name and p.is_file():
                 blob = p.read_bytes()
             else:
@@ -3478,14 +3609,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_host() or self.headers.get("X-Session") != TOKEN:
             return self.send_error(403)
         try:
-            n = int(self.headers["Content-Length"])
+            n = int(self.headers.get("Content-Length", "0"))
             if self.path.startswith("/model-catalog/import/"):
                 name = unquote(self.headers.get("X-Model-Name", ""), errors="strict")
                 target = self.path.removeprefix("/model-catalog/import/")
                 data = MODEL_CATALOG.import_model(self.rfile, n, name, target)
                 return self.send_data(json.dumps(data).encode(), "application/json")
             upload = self.path.startswith("/control/process/") or self.path in ("/tagger", "/studio/video-image")
-            limit = 4000000 if self.path in ("/cards/save", "/cards/update", "/cards/cover", "/project/save", "/validate", "/preview", "/start") else 500000
+            limit = 4000000 if self.path in ("/model-catalog/header", "/cards/save", "/cards/update", "/cards/cover", "/project/save", "/validate", "/preview", "/start") else 500000
             if self.path == "/studio/save":
                 limit = 64000000
             if not 0 < n <= (32*1024*1024 if upload else 9*1024*1024 if self.path=="/video/start" else limit):
@@ -3502,8 +3633,11 @@ class Handler(BaseHTTPRequestHandler):
             elif upload:
                 data = prepare_control(self.path.split("/")[-1], body)
             else:
-                data = command(self.path, json.loads(body))
+                request = json.loads(body)
+                if not isinstance(request, dict):
+                    raise ValueError("Ожидается объект JSON.")
+                data = command(self.path, request)
             code = 200
         except Exception as ex:
-            code, data = 400, {"message":str(ex)}
+            code, data = diagnostics.response(ex, self.path.split("/", 2)[1].split("?")[0])
         self.send_data(json.dumps(data).encode(), "application/json", code)

@@ -236,3 +236,22 @@
  #modelCatalog #mcKeyToggle{font-size:12px;padding-inline:3px}
  #modelCatalog #modelCatalogClose{position:absolute;top:6px;right:12px}
 }
+#modelCatalog #packPanel{flex:1;overflow:auto;padding:var(--mc-pad)}
+#modelCatalog #packPanel section{max-width:660px;margin:0 auto;display:grid;gap:18px;padding:20px}
+#modelCatalog #packFiles{display:grid;gap:6px}
+#modelCatalog #packFiles label:not(:first-child){margin-top:8px}
+#modelCatalog #mcPacks[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.packFile,#engineDialog .componentRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+#engineDialog .componentRow select{grid-column:1;margin:0;min-width:0}
+#engineDialog :is(.componentRow,.packFile) button{margin:0;height:36px}
+#engineDialog .componentOptions{padding-top:6px}
+#engineDialog .componentOptions select{min-width:0;margin:0}
+#engineTransfer{overflow-wrap:anywhere;font-size:13px;color:var(--sub)}
+#engineTransfer progress{width:100%;accent-color:var(--accent)}
+#modelHint{color:var(--sub);font-size:13px}
+.noModelControl .sceneControl{opacity:.55}
+.noModelControl .sceneControl>*{pointer-events:none}
+@media(max-width:480px){
+ .packFile,#engineDialog .componentRow{grid-template-columns:minmax(0,1fr)}
+ #modelCatalog #packPanel .mcRow{flex-wrap:wrap}
+}

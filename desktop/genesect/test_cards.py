@@ -166,6 +166,108 @@ class CardsTest(unittest.TestCase):
         for card in copies:
             self.assertTrue(cards.avatar_path(api.ROOT, card["avatar"]).is_file())
 
+    def test_style_bindings_round_trip_and_clear(self):
+        scope = dict(kind="artists")
+        card = dict(name="Brush", full="brush strokes", family="legacy",
+                    loras=[dict(id="BrushXL", weight="0,75", trigger="paint")])
+        saved = api.command("/cards/save", dict(scope, card=card))
+        self.assertEqual(self.custom_cards(scope), [saved])
+        self.form.update(artists_cards=[saved], engine=dict(prompt_profile="legacy"))
+        project = api.project_form(self.form)
+        self.assertEqual(project["artists_cards"], [saved])
+        updated = api.command("/cards/save", dict(scope, card=dict(saved, family="", loras=[])))
+        self.assertNotIn("family", updated)
+        self.assertNotIn("loras", updated)
+        config, rows, _ = api.prepare_scenes(project, 1, False)
+        self.assertEqual(rows[0]["loras"], [dict(id="BrushXL", weight=.75)])
+        self.assertIn("paint", rows[0]["prompt"])
+        project["prompt_profile"] = "pony"
+        config, rows, _ = api.prepare_scenes(project, 1, True)
+        self.assertEqual(config["artists_cards"], [saved])
+        self.assertNotIn("loras", rows[0])
+        self.assertNotIn("paint", rows[0]["prompt"])
+        self.assertNotIn("brush strokes", rows[0]["prompt"])
+
+    def test_sdxl_style_scope_and_existing_profile_bindings(self):
+        scope = dict(kind="artists")
+        saved = api.command("/cards/save", dict(scope, card=dict(
+            name="All XL", family="sdxl_all", loras=[dict(id="Brush", trigger="paint")])))
+        self.assertEqual(self.custom_cards(scope), [saved])
+        self.form["artists_cards"] = [saved]
+        for profile in ("legacy", "pony", "sdxl", "sd15", "anima", "moss_image"):
+            with self.subTest(profile=profile):
+                compatible = profile in ("legacy", "pony", "sdxl")
+                data = dict(self.form, prompt_profile=profile)
+                result = api.command("/preview", data)
+                self.assertEqual("paint" in result["samples"][0], compatible)
+                self.assertEqual(bool(result["scene_loras"][0]), compatible)
+                data["artists_cards"] = [saved, dict(name="Universal")] + [
+                    dict(name=k, family=k) for k in ("legacy", "pony")]
+                *_, ways, artists = api.compile_scenes(data)
+                expected = ["All XL", "Universal"] if compatible else ["Universal"]
+                if profile in ("legacy", "pony"):
+                    expected.append(profile)
+                self.assertEqual([a["name"] for a in artists], expected)
+                self.assertEqual(ways, len(expected))
+        data = api.project_form(dict(self.form, engine=dict(architecture="sdxl")))
+        self.assertEqual(api.prepare_scenes(data, 1, False)[1][0]["loras"][0]["id"], "Brush")
+
+    def test_previous_generic_sdxl_styles_use_whole_family(self):
+        old = dict(name="Old XL", family="sdxl", loras=[dict(id="Brush", weight=.7)])
+        saved = api.command("/cards/save", dict(kind="artists", card=old))
+        self.assertEqual(saved["family"], "sdxl_all")
+        self.form.update(artists_cards=[old], prompt_profile="pony")
+        config, rows, _ = api.prepare_scenes(self.form, 1, False)
+        self.assertEqual(config["artists_cards"][0]["family"], "sdxl_all")
+        self.assertEqual(rows[0]["loras"], old["loras"])
+        self.assertEqual(list(cards.STYLE_GROUPS["Семейство SDXL"]), ["sdxl_all", "legacy", "pony"])
+
+    def test_sdxl_style_lora_picker_uses_same_architecture_for_each_scope(self):
+        with patch.object(api, "lora_catalog") as catalog:
+            for family in ("sdxl_all", "legacy", "pony", "sdxl"):
+                api.command("/loras", dict(style_family=family))
+                catalog.assert_called_with("sdxl")
+            api.command("/loras", dict(style_family=""))
+            catalog.assert_called_with("unknown")
+
+    def test_style_adapter_follows_draw_and_respects_scene_override(self):
+        self.form.update(prompt_profile="legacy", randomize_loras=True,
+                         global_loras=[dict(id="A", weight=1, chance=50)],
+                         artists_cards=[
+                             dict(name="Ink", family="legacy", loras=[dict(id="A", weight=.7, trigger="inked")]),
+                             dict(name="Light", loras=[dict(id="B", weight=.3, trigger="bright")]),
+                             dict(name="Hidden", family="pony", loras=[dict(id="C")])])
+        choose = api.RNG.choice
+        picks = iter([0, 1])
+        def choice(pool):
+            if isinstance(pool[0], dict) and pool[0].get("name") == "Ink":
+                self.assertEqual([x["name"] for x in pool], ["Ink", "Light"])
+                return pool[next(picks)]
+            return choose(pool)
+        with patch.object(api.RNG, "choice", side_effect=choice), patch.object(api.RNG, "random", return_value=.8):
+            _, rows, ways = api.prepare_scenes(self.form, 2, False)
+        self.assertEqual(ways, 3)
+        for row, name, weight, trigger in zip(rows, ["A", "B"], [.7, .3], ["inked", "bright"]):
+            self.assertEqual(row["loras"], [dict(id=name, weight=weight)])
+            self.assertTrue(row["prompt"].endswith(trigger))
+        self.form["artists_cards"] = self.form["artists_cards"][:1]
+        self.form["scenes"][0]["loras"] = [dict(id="A", weight=.2)]
+        result = api.command("/preview", self.form)
+        self.assertEqual(result["scene_loras"][0], [dict(id="A", weight=.2)])
+        self.assertEqual(result["samples"][0].count("inked"), 1)
+
+    def test_style_validation_and_per_frame_limit(self):
+        for fields in (dict(family="bogus"), dict(loras=[dict(id="x", weight="nan")]),
+                       dict(loras=[dict(id="x"), dict(id="x")])):
+            with self.assertRaises(ValueError):
+                api.command("/cards/save", dict(kind="artists", card=dict(name="Style", **fields)))
+        self.form["global_loras"] = [dict(id=str(n)) for n in range(7)]
+        self.form["artists_cards"] = [dict(name=k, loras=[dict(id=k)]) for k in ("A", "B")]
+        self.assertEqual(api.prepare_scenes(self.form, 1, True)[2], 2)
+        self.form["artists_cards"][1]["loras"].append(dict(id="extra"))
+        with self.assertRaisesRegex(ValueError, "Стиль «B»"):
+            api.command("/validate", self.form)
+
     def test_existing_styles_take_priority_over_presets(self):
         presets = json.loads((api.UI / "styles.json").read_text(encoding="utf-8"))
         scope = dict(kind="artists")

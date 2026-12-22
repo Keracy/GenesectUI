@@ -1,4 +1,4 @@
-"""Local ComfyUI SDXL adapter. The editor never manages the server process."""
+"""Local ComfyUI image adapter. The editor never manages the server process."""
 from pathlib import Path
 import http.client
 import json
@@ -7,6 +7,11 @@ import secrets
 import sys
 import time
 import uuid
+
+try:
+    import genesect_profiles as registry
+except ModuleNotFoundError:  # standalone scripts from a source checkout
+    from desktop import genesect_profiles as registry
 
 APP = Path(__file__).resolve().parent
 ROOT = APP / "Backend"
@@ -20,9 +25,6 @@ WAN_LORA_DIR = APP / "AI_Models" / "Wan22-I2V-14B" / "loras"
 HOME = ROOT / "ComfyUI"
 PORT = 8188
 DEFAULT = "waiIllustriousSDXL_v170.safetensors"
-ANIMA = ("anima-turbo-v1.2b.safetensors", "anima-base-v1.0.safetensors")
-ANIMA_CLIP = "qwen_3_06b_base.safetensors"
-ANIMA_VAE = "qwen_image_vae.safetensors"
 METHODS = {"latent": "Latent · bislerp", "latent-nearest": "Latent · nearest-exact",
            "bicubic": "Bicubic", "lanczos": "Lanczos"}
 DEFAULT_SAMPLER = "euler_ancestral"
@@ -60,7 +62,19 @@ def settings(d):
     sampler = d.get("sampler") or DEFAULT_SAMPLER
     if not isinstance(sampler,str) or not sampler.strip() or len(sampler)>256:
         raise ValueError("Проверьте сэмплер в настройках ComfyUI.")
-    return dict(backend="comfy",checkpoint=model,scheduler=scheduler,sampler=sampler)
+    result = dict(backend="comfy", checkpoint=model, scheduler=scheduler, sampler=sampler)
+    for key in ("architecture", "text_encoder", "vae", "prompt_profile", "variant"):
+        if d.get(key):
+            if not isinstance(d[key], str) or len(d[key]) > 512:
+                raise ValueError("Проверьте параметры модели.")
+            result[key] = d[key]
+    if "shift" in d:
+        result["shift"] = float(d["shift"])
+        if not 0 < result["shift"] <= 100:
+            raise ValueError("Shift должен быть больше 0 и не больше 100.")
+    if d.get("prompt_auto") is not None:
+        result["prompt_auto"] = bool(d["prompt_auto"])
+    return result
 
 
 class ConnectionUnavailable(RuntimeError):
@@ -106,12 +120,38 @@ def is_video_lora(filename):
             or (WAN_LORA_DIR / path).is_file())
 
 
+def is_reference_lora(filename):
+    path = Path(filename.replace("\\", "/"))
+    return (path.name.casefold() == Path(registry.MOSS_EDIT).name.casefold()
+            or (CHECKPOINT_DIR.parent / "References" / path).is_file())
+
+
+def moss_edit_status():
+    path = CHECKPOINT_DIR.parent / "References" / registry.MOSS_EDIT
+    if not path.is_file():
+        return "missing"
+    if path.stat().st_size != registry.MOSS_EDIT_FILE["size"]:
+        return "invalid"
+    return "installed"
+
+
+def moss_edit_adapter(arch):
+    if arch != "moss_image":
+        raise ValueError("Референсы доступны только для MOSS-Image.")
+    if moss_edit_status() != "installed":
+        raise ValueError("Проверьте MOSS-Image Edit LoRA в разделе «Референсы».")
+    for name in choices("LoraLoaderModelOnly", "lora_name"):
+        if name.replace("\\", "/") == registry.MOSS_EDIT:
+            return name
+    raise ValueError("Перезапустите ComfyUI, чтобы подключить папку AI_Models/References.")
+
+
 def catalog():
     files = choices("LoraLoader","lora_name")
     ids = json.loads(ID_FILE.read_text(encoding="utf-8")) if ID_FILE.is_file() else {}
     by_id = {}
     for filename in files:
-        if is_video_lora(filename):
+        if is_video_lora(filename) or is_reference_lora(filename):
             continue
         by_id.setdefault(Path(filename).stem,[]).append(filename)
     result={}
@@ -128,21 +168,130 @@ def control_models():
     return choices("ControlNetLoader","control_net_name")
 
 
-def anima_models():
-    available = choices("UNETLoader", "unet_name")
-    models = [name for name in ANIMA if name in available]
-    if models and ANIMA_CLIP in choices("CLIPLoader", "clip_name") and ANIMA_VAE in choices("VAELoader", "vae_name"):
-        return models
-    return []
+def model_dirs():
+    return registry.roots(HOME, CHECKPOINT_DIR.parent)
+
+
+def describe_model(name, dirs):
+    path = registry.locate(dirs["checkpoints"] + dirs["diffusion_models"], name)
+    return registry.describe(path, name)
+
+
+def components(arch, dirs, available):
+    result = {}
+    for kind, keys in registry.PACKS.get(arch, {}).items():
+        if kind == "checkpoint":
+            continue
+        compatible = result[kind] = []
+        folders = dirs[registry.KINDS[kind]]
+        priority = [Path(registry.FILES[k]["path"]).name.casefold() for k in keys]
+        for name in available[kind]:
+            path = registry.locate(folders, name)
+            if path and registry.compatible(path, arch, kind):
+                compatible.append(name)
+            elif not path and Path(name).name.casefold() in priority:
+                # A remote/externally configured ComfyUI directory may be inaccessible.
+                compatible.append(name)
+        compatible.sort(key=lambda name: priority.index(Path(name).name.casefold())
+                        if Path(name).name.casefold() in priority else len(priority))
+    return result
+
+
+def component_choices():
+    return dict(text_encoder=choices("CLIPLoader","clip_name"), vae=choices("VAELoader","vae_name"))
 
 
 def info():
     stats = api("/system_stats")
-    models = choices("CheckpointLoaderSimple","ckpt_name") + anima_models()
+    dirs = model_dirs()
+    checkpoints = choices("CheckpointLoaderSimple","ckpt_name")
+    diffusion = choices("UNETLoader","unet_name")
+    available = component_choices()
+    details = {}
+    for name in dict.fromkeys(checkpoints + diffusion):
+        item = describe_model(name, dirs)
+        arch = item["architecture"]
+        if name not in checkpoints and arch not in registry.PACKS:
+            continue
+        item["components"] = components(arch, dirs, available)
+        if arch in registry.PACKS and name not in diffusion:
+            item["warning"] = "Перезапустите ComfyUI, чтобы подключить папку модели."
+        elif arch == "unknown":
+            item["warning"] = "Архитектура неизвестна. Будет использован стандартный загрузчик ComfyUI."
+        details[name] = item
     sampler = api("/object_info/KSampler")["KSampler"]["input"]["required"]
-    return dict(checkpoints=models,device=stats["devices"][0]["name"],
+    return dict(checkpoints=list(details), profiles=details, prompts=registry.PROMPTS, port=PORT, device=stats["devices"][0]["name"],
                 schedulers=[s for s in SCHEDULES if s in sampler["scheduler"][0]],
                 methods=upscale_methods(),samplers=sampler["sampler_name"][0])
+
+
+def resolve(data, *, live=False, item=None):
+    """Freeze a submission. Recheck the file and ComfyUI choices just before rendering."""
+    opts = settings(data)
+    name = opts["checkpoint"]
+    dirs = model_dirs()
+    item = item or describe_model(name, dirs)
+    arch = item["architecture"]
+    if opts.get("architecture", arch) != arch:
+        raise ValueError("Архитектура файла изменилась. Обновите список моделей.")
+    spec = registry.PROFILES[arch]
+    opts["architecture"] = arch
+    opts.pop("variant", None)
+    if item["variant"]:
+        opts["variant"] = item["variant"]
+    opts.setdefault("prompt_profile", item["prompt_profile"])
+    if opts["prompt_profile"] not in spec["prompts"]:
+        raise ValueError("Профиль промпта не подходит для модели.")
+    for key in ("sampler", "scheduler", "shift"):
+        if key in item["defaults"] and not data.get(key):
+            opts[key] = item["defaults"][key]
+    if spec["clip_type"]:
+        available = component_choices()
+        for key, names in components(arch, dirs, available).items():
+            if not names or opts.get(key, names[0]) not in names:
+                raise ValueError(f"{item['label']} · выберите {'VAE' if key=='vae' else 'текстовый энкодер'} в настройках модели.")
+            opts.setdefault(key, names[0])
+    else:
+        for key in ("text_encoder", "vae", "shift"):
+            opts.pop(key, None)
+    if live:
+        field = "unet_name" if spec["clip_type"] else "ckpt_name"
+        if name not in choices(spec["loader"], field):
+            raise ValueError(f"Модель {name} недоступна для {spec['loader']}. Обновите список или перезапустите ComfyUI.")
+    return opts
+
+
+def adapter_compatible(dirs, kind, name, arch):
+    if arch == "unknown":
+        return True
+    if kind == "controlnet" and not registry.PROFILES[arch]["features"]["control"]:
+        return False
+    path = registry.locate(dirs[kind], name)
+    detected = registry.inspect(path)[0] if path else "unknown"
+    if detected == "unknown":
+        base = registry.provenance(path)[0] if path else ""
+        detected = registry.family(base) or registry.family(Path(name).stem)
+        if detected in ("legacy", "pony"):
+            detected = "sdxl"
+    return detected == arch if detected else arch not in registry.PACKS
+
+
+def adapter_filename(name, adapters):
+    filename=adapters.get(name)
+    if filename is None:
+        matches=[file for file in adapters.values() if Path(file).stem==name]
+        if len(matches)==1:
+            filename=matches[0]
+    if filename is None and name in adapters.values():
+        filename=name
+    if filename is None:
+        raise ValueError(f"В ComfyUI нет LoRA «{name}». Проверьте папку и выбор адаптеров.")
+    return filename
+
+
+def check_adapter(dirs, kind, name, arch):
+    if not adapter_compatible(dirs, kind, name, arch):
+        raise ValueError(f"Проверьте совместимость {name} с {registry.PROFILES[arch]['label']}.")
 
 
 def connect():
@@ -302,45 +451,79 @@ def wait_result(job,ws,progress,*,finished_on_disk=None,unconfirmed=False):
     raise RuntimeError("ComfyUI не завершил запрос за час. Проверьте очередь сервера.")
 
 
+REFERENCE_ROLES = {
+    "source": "the original image to edit, preserving everything not explicitly changed",
+    "identity": "the person's identity, facial features and hair",
+    "outfit": "clothing and accessories only",
+    "pose": "body pose and gesture only",
+    "background": "the background and setting only",
+    "style": "visual style, color palette and lighting only",
+    "object": "the object's shape, colors and details",
+}
+
+
 def build(p, token, source, adapters):
     w,h=map(int,p["size"].split("x"))
     graph={}
     def add(name,kind,**inputs):
         graph[name]=dict(class_type=kind,inputs=inputs)
         return [name,0]
-    ckpt=p["checkpoint"]
-    if ckpt in ANIMA:
-        if ckpt not in anima_models():
-            raise ValueError(f"Для Anima нужны {ckpt}, {ANIMA_CLIP} и {ANIMA_VAE}.")
-        if any("sdxl" in c["model"].lower() for c in p.get("controls", [])):
-            raise ValueError("ControlNet для SDXL несовместим с Anima. Отключите его или выберите WAI или NoobAI.")
-        model=add("base","UNETLoader",unet_name=ckpt,weight_dtype="default")
-        clip=add("encoder","CLIPLoader",clip_name=ANIMA_CLIP,type="stable_diffusion")
-        vae=add("vae","VAELoader",vae_name=ANIMA_VAE)
+    item = describe_model(p["checkpoint"], model_dirs())
+    p = {**item["defaults"], **p, **resolve(p, live=True, item=item)}
+    ckpt, arch = p["checkpoint"], p["architecture"]
+    profile = registry.PROFILES[arch]
+    dirs = model_dirs()
+    spec = p.get("upscale") or p.get("hires")
+    edit = p.get("moss_edit")
+    edit_lora = moss_edit_adapter(arch) if edit else None
+    width, height = registry.output_size(arch, w, h, spec)
+    if p.get("controls") and not profile["features"]["control"]:
+        raise ValueError(f"Обычный ControlNet SDXL / SD 1.5 несовместим с {profile['label']}.")
+    for control in p.get("controls", []):
+        check_adapter(dirs, "controlnet", control["model"], arch)
+    if profile["clip_type"]:
+        model=add("base",profile["loader"],unet_name=ckpt,weight_dtype="default")
+        clip=add("encoder","CLIPLoader",clip_name=p["text_encoder"],type=profile["clip_type"])
+        vae=add("vae","VAELoader",vae_name=p["vae"])
+        if p["shift"] != profile["defaults"]["shift"]:
+            model=add("shift","ModelSamplingAuraFlow",model=model,shift=p["shift"])
+        if edit:
+            model=add("editLora","LoraLoaderModelOnly",model=model,lora_name=edit_lora,
+                      strength_model=edit["weight"])
+        if profile["slg"]:
+            model=add("slg","SkipLayerGuidanceDiTSimple",model=model,double_layers="",
+                      single_layers=profile["slg"],start_percent=0.,end_percent=1. if edit else .5)
     else:
-        if ckpt not in choices("CheckpointLoaderSimple","ckpt_name"):
-            raise ValueError(f"Модель {ckpt} не найдена в ComfyUI. Обновите список моделей.")
-        model=add("base","CheckpointLoaderSimple",ckpt_name=ckpt)
+        model=add("base",profile["loader"],ckpt_name=ckpt)
         clip,vae=["base",1],["base",2]
     for index,item in enumerate(p.get("loras",[])):
         name,weight=item["id"],float(item["weight"])
         if not weight:
             continue
-        filename=adapters.get(name)
-        if filename is None:
-            matches=[file for file in adapters.values() if Path(file).stem==name]
-            if len(matches)==1:
-                filename=matches[0]
-        if filename is None and name in adapters.values():
-            filename=name
-        if filename is None:
-            raise ValueError(f"В ComfyUI нет LoRA «{name}». Проверьте папку и выбор адаптеров.")
+        filename = adapter_filename(name, adapters)
         node="lora"+str(index)
+        check_adapter(dirs, "loras", filename, arch)
+        if profile["features"]["lora"] == "model":
+            model=add(node,"LoraLoaderModelOnly",model=model,lora_name=filename,strength_model=weight)
+            continue
         model=add(node,"LoraLoader",model=model,clip=clip,lora_name=filename,
                   strength_model=weight,strength_clip=weight)
         clip=[node,1]
-    positive=add("pos","CLIPTextEncode",clip=clip,text=p["prompt"])
-    negative=add("neg","CLIPTextEncode",clip=clip,text=p.get("negative_prompt",""))
+    if edit:
+        # ComfyUI's Autogrow sockets are flattened in the API graph.
+        conditioning = dict(clip=clip, vae=vae, edit_format="Moss-Image-Edit", image_strength=1.)
+        instructions = []
+        for i, ref in enumerate(edit["images"]):
+            image = add(f"ref{i}", "LoadImage", image=f"{token}_ref{i}.png")
+            conditioning[f"images.image_{i}"] = add(f"refSize{i}", "ImageScaleToTotalPixels", image=image,
+                                                    upscale_method="lanczos", megapixels=1., resolution_steps=16)
+            if len(edit["images"]) > 1 or ref["role"] != "source":
+                instructions.append(f"Use image {i+1} as a reference for {REFERENCE_ROLES[ref['role']]}.")
+        positive = add("pos", "TextEncodeMOSSImageEdit", prompt="\n".join([*instructions, p["prompt"]]), **conditioning)
+        negative = add("neg", "TextEncodeMOSSImageEdit", prompt=p.get("negative_prompt",""), **conditioning)
+    else:
+        positive=add("pos","CLIPTextEncode",clip=clip,text=p["prompt"])
+        negative=add("neg","CLIPTextEncode",clip=clip,text=p.get("negative_prompt",""))
     loaded_controls = {}
     def sample(node,latent,steps,denoise):
         pos,neg = positive,negative
@@ -361,29 +544,26 @@ def build(p, token, source, adapters):
                       start_percent=control["start"]/100,end_percent=control["end"]/100)
             neg = [apply,1]
         return add(node,"KSampler",model=model,positive=pos,negative=neg,
-                   seed=p["seed"],steps=steps,cfg=p.get("guidance",5.0),
+                   seed=p["seed"],steps=steps,cfg=p["guidance"],
                    sampler_name=p["sampler"],scheduler=p["scheduler"],
                    latent_image=latent,denoise=denoise)
     if source is None:
-        latent=sample("sample",add("empty","EmptyLatentImage",width=w,height=h,batch_size=1),p.get("steps",28),1.)
+        latent=sample("sample",add("empty",profile["latent"],width=w,height=h,batch_size=1),p["steps"],1.)
     elif source.endswith(".latent"):
         latent=add("input","LoadLatent",latent=source)
     else:
         latent=None
-    spec=p.get("upscale") or p.get("hires")
     if spec:
-        factor=min(spec["scale"],2048/max(w,h))
-        width,height=(round(n*factor/16)*16 for n in (w,h))
-        if width<=w or height<=h:
-            raise ValueError("Для Upscale увеличьте масштаб или уменьшите исходный размер.")
         method=upscale_method(spec.get("upscaler"))
         if latent is None:
             pixels=add("input","LoadImage",image=source)
         if method.startswith("latent"):
             if latent is None:
                 latent=add("encode","VAEEncode",pixels=pixels,vae=vae)
+            # ComfyUI LatentUpscale always divides its width and height by eight.
+            divisor = profile["compression"] // 8
             latent=add("scale","LatentUpscale",samples=latent,upscale_method="bislerp" if method=="latent" else "nearest-exact",
-                       width=width,height=height,crop="disabled")
+                       width=width//divisor,height=height//divisor,crop="disabled")
         else:
             if latent is not None:
                 pixels=add("decodeBase","VAEDecode",samples=latent,vae=vae)
@@ -423,6 +603,11 @@ def render(p, progress, *, original=None, saved=None):
     ws=job=None
     inputs=[]
     try:
+        for i, ref in enumerate(p.get("moss_edit", {}).get("images", [])):
+            path = HOME/"input"/f"{token}_ref{i}.png"
+            with path.open("xb") as file:
+                inputs.append(path)
+                file.write(p["_references"][ref["source"]])
         for i,control in enumerate(p.get("controls",[])):
             if not ((original is None and control["first"]) or
                     (spec.get("denoise",0)>0 and control["hires"])):

@@ -1,0 +1,6 @@
+Pillow>=11.2,<14
+psutil>=6,<8
+PyYAML>=6,<7
+safetensors>=0.5,<1
+numpy>=2,<3
+ruff==0.14.10

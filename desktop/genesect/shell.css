@@ -3,6 +3,24 @@
 :root[data-theme=light]{color-scheme:light;--nav:#f3f9fd;--bg:#fff;--line:#d5e3ed;--text:#132d40;--soft:#385569;--dim:#536d80;--accent:#006c9f;--sky:#18afe6;--tint:#d7f1ff;--hover:#e6f2f9}
 body{--header-height:44px;margin:0;display:grid;grid-template-columns:var(--rail) minmax(0,1fr);grid-template-rows:var(--header-height) minmax(0,1fr);height:100dvh;background:var(--nav);font:14px/20px "Segoe UI",system-ui,sans-serif;color:var(--text);font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
+#fileDropHint{
+ position:fixed;inset:0;width:100%;height:100%;margin:0;padding:24px;border:0;
+ pointer-events:none;place-items:center;text-align:center;color:var(--text);
+ background:color-mix(in srgb,var(--nav) 82%,transparent);backdrop-filter:blur(4px)
+}
+#fileDropHint:popover-open{display:grid}
+#fileDropHint::before{content:"";position:absolute;inset:14px;border:2px dashed var(--accent);border-radius:18px}
+#fileDropHint>div{display:grid;justify-items:center;gap:8px;text-wrap:balance}
+#fileDropHint svg{width:64px;height:64px;color:var(--accent);margin-bottom:10px;stroke-width:1.5}
+#fileDropTitle{font-size:clamp(22px,3vw,34px);line-height:1.2;font-weight:600}
+#fileDropDetail{font-size:16px;line-height:1.5;color:var(--soft)}
+/* Keep the editor visible while the user looks for an image target. */
+#fileDropHint.image{background:transparent;backdrop-filter:none;align-items:start;padding-top:32px}
+#fileDropHint.image>div{background:var(--nav);border:1px solid var(--accent);border-radius:14px;padding:14px 24px;box-shadow:0 6px 24px #0003;gap:4px}
+#fileDropHint.image svg{display:none}
+#fileDropHint.image strong{font-size:18px}
+#fileDropHint.image span{font-size:14px}
+@media(forced-colors:active){#fileDropHint::before{border-color:Highlight}}
 #decision,#loraImport{
  width:min(464px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);
  color:var(--text);background:var(--bg);border:1px solid color-mix(in srgb,var(--text) 17%,var(--bg));

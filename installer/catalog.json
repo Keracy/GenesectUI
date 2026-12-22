@@ -79,6 +79,20 @@
       ]
     },
     {
+      "id": "aesthetic",
+      "name": "Anima Aesthetic 1.1",
+      "category": "image",
+      "description": "Иллюстрации без обязательных тегов качества. 30 шагов, CFG 4.",
+      "files": ["aesthetic", "encoder", "vae"]
+    },
+    {
+      "id": "moss",
+      "name": "MOSS-Image SFT INT8",
+      "category": "image",
+      "description": "Длинные описания и надписи. Энкодер Qwen 3.5 9B W4A8, VAE Small.",
+      "files": ["moss_image_sft_int8_convrot", "qwen3.5_9b_w4a8_gptq", "flux2-vae_small"]
+    },
+    {
       "id": "noob",
       "name": "NoobAI XL 1.1",
       "category": "image",
@@ -457,26 +471,86 @@
       "size": 253815318,
       "sha": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
     },
+    "moss_image_sft_int8_convrot": {
+      "path": "AI_Models/checkpoints/moss_image_sft_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/diffusion_models/moss_image_sft_int8_convrot.safetensors",
+      "size": 5413698958,
+      "sha": "b4d1475bc7eeffd7b809e82ea13a1fba1fb85c4e18365af3813722faa5c0fe4f"
+    },
+    "moss_image_sft_bf16": {
+      "path": "AI_Models/checkpoints/moss_image_sft_bf16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/diffusion_models/moss_image_sft_bf16.safetensors",
+      "size": 10164655808,
+      "sha": "f96738d8116d78b7316b57c663d8c98591ddafab7488f48e3099b7655e34ab6f"
+    },
+    "moss_image_base_bf16": {
+      "path": "AI_Models/checkpoints/moss_image_base_bf16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/diffusion_models/moss_image_base_bf16.safetensors",
+      "size": 10164655808,
+      "sha": "cacd158728a1fb9e57c408a922b54752ec71fceb566b3821269927964e62b41f"
+    },
+    "moss_image_base_int8_convrot": {
+      "path": "AI_Models/checkpoints/moss_image_base_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/diffusion_models/moss_image_base_int8_convrot.safetensors",
+      "size": 5413698958,
+      "sha": "f601c1e1161915fb3fea003da0c1782e374dd960fbb3978bc0e4e3fa1f2d8e6f"
+    },
+    "qwen3.5_9b_w4a8_gptq": {
+      "path": "AI_Models/text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+      "size": 7343591088,
+      "sha": "4cc6a1543ad2061806da46f35f90cadb4801dcba246c44782cf42ec0feb6407c"
+    },
+    "qwen3.5_9b_int8_convrot": {
+      "path": "AI_Models/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+      "size": 9748121532,
+      "sha": "32e3787472f708fa5f83624acbf5ef23f7fc89c439e05065ea57cfe5a97f025a"
+    },
+    "qwen3.5_9b_bf16": {
+      "path": "AI_Models/text_encoders/qwen3.5_9b_bf16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/text_encoders/qwen3.5_9b_bf16.safetensors",
+      "size": 19306312328,
+      "sha": "7e6e9f08d598f829cb940e60ac0c698e1f1c27a47daffd7e598cd78c78b4cc53"
+    },
+    "flux2-vae_small": {
+      "path": "AI_Models/vae/flux2-vae_small.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/vae/flux2-vae_small.safetensors",
+      "size": 249521340,
+      "sha": "d8d52ba036475f5fb07c8b435e176d3d97ebfa82f0d1a1c317f9cc1e25bd013b"
+    },
+    "flux2-vae": {
+      "path": "AI_Models/vae/flux2-vae.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/vae/flux2-vae.safetensors",
+      "size": 336211292,
+      "sha": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    },
+    "aesthetic": {
+      "path": "AI_Models/checkpoints/anima-aesthetic-v1.1.safetensors",
+      "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/diffusion_models/anima-aesthetic-v1.1.safetensors",
+      "size": 4182230656,
+      "sha": "3c1868387a3a1ff504bbb87c33678321965ead381fcf87afbd0264daa600c082"
+    },
     "turbo": {
-      "path": "Backend/ComfyUI/models/diffusion_models/anima-turbo-v1.2b.safetensors",
+      "path": "AI_Models/checkpoints/anima-turbo-v1.2b.safetensors",
       "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/diffusion_models/anima-turbo-v1.2b.safetensors",
       "size": 4182230656,
       "sha": "15e47432107d9786008f9f0e0825b84db65f5b1a83f9cb6bdae08bd612abc25e"
     },
     "base": {
-      "path": "Backend/ComfyUI/models/diffusion_models/anima-base-v1.0.safetensors",
+      "path": "AI_Models/checkpoints/anima-base-v1.0.safetensors",
       "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/diffusion_models/anima-base-v1.0.safetensors",
       "size": 4182218328,
       "sha": "bd43b7cffe1ed1153d9c41e7beb2f18cb1273eafbaa3af3edd6a173dc90a006e"
     },
     "encoder": {
-      "path": "Backend/ComfyUI/models/text_encoders/qwen_3_06b_base.safetensors",
+      "path": "AI_Models/text_encoders/qwen_3_06b_base.safetensors",
       "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/text_encoders/qwen_3_06b_base.safetensors",
       "size": 1192135096,
       "sha": "cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba"
     },
     "vae": {
-      "path": "Backend/ComfyUI/models/vae/qwen_image_vae.safetensors",
+      "path": "AI_Models/vae/qwen_image_vae.safetensors",
       "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/vae/qwen_image_vae.safetensors",
       "size": 253806246,
       "sha": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"

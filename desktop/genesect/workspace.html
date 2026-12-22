@@ -112,9 +112,11 @@
   <button type="button" id="plainSimple" aria-pressed="true" data-glyph="text">Простой</button>
   <button type="button" id="plainBuilder" aria-pressed="false" data-glyph="blocks">Конструктор</button>
  </div>
- <button id="plainReset" type="button" data-glyph="erase" title="Очистить промпты, LoRA первого прохода и ControlNet. Параметры справа сохранятся." aria-label="Очистить форму"><span>Очистить</span></button>
+ <button id="plainReset" type="button" data-glyph="erase" title="Очистить промпты, LoRA первого прохода, референсы и ControlNet. Базовый промпт и параметры справа сохранятся." aria-label="Очистить форму"><span>Очистить</span></button>
 </div>
 <div id="plainRef" class="gap" hidden><img id="plainThumb" alt="Исходный кадр"><div><b id="plainSource"></b><p id="plainWarning" role="status"></p></div></div>
+<label for="plainBasePrompt" class="gap">Базовый промпт</label>
+<textarea id="plainBasePrompt" class="plainPart" rows="2" maxlength="16000" spellcheck="false" placeholder="Например, masterpiece, best quality, highres"></textarea>
 <label for="plainBase" class="gap">Стиль</label>
 <textarea id="plainBase" class="plainPart" rows="2" maxlength="16000" spellcheck="false" placeholder="Техника, палитра, линии, фактура или художник"></textarea>
 <label for="plainCharacter" class="gap">Персонаж</label>
@@ -124,12 +126,42 @@
 <label for="plainEnvironment" class="gap">Окружение</label>
 <textarea id="plainEnvironment" class="plainPart" rows="3" maxlength="16000" spellcheck="false" placeholder="Введите теги окружения или сгенерируйте их"></textarea>
 <label for="plainPrompt" class="gap">Итоговый промпт</label>
-<textarea id="plainPrompt" name="prompt" maxlength="16000" spellcheck="false" placeholder="Собирается из стиля, персонажа, сцены и окружения"></textarea>
+<textarea id="plainPrompt" name="prompt" maxlength="16000" spellcheck="false" placeholder="Собирается из базового промпта, стиля, персонажа, сцены и окружения"></textarea>
 <label for="plainNeg" class="gap">Негативный промпт</label>
 <textarea id="plainNeg" name="negative" maxlength="16000" spellcheck="false" placeholder="Например, blurry, watermark, extra fingers"></textarea>
 <fieldset id="plainLoras"><legend class="srOnly">LoRA первого прохода</legend>
 <details class="loraPanel"><summary>LoRA<span></span></summary>
 </details></fieldset>
+</section>
+<section id="plainReferences" class="folded" hidden>
+<div class="between"><h2>Референсы <small id="refSummary"></small></h2>
+<label class="checkLine">Применять<input type="checkbox" id="refEnabled"></label></div>
+<div class="between"><strong>MOSS-Image Edit</strong><span id="refStatus" role="status"></span>
+<button id="refDownload" type="button" class="link" hidden>Скачать LoRA · 297 МБ</button></div>
+<label class="refWeight">Вес Edit LoRA<input id="refWeight" type="range" min="0.05" max="2" step="0.05" value="1"><output id="refValue" for="refWeight">1.00</output></label>
+<p>Для правки выберите «Исходное фото». Для новой сцены укажите, что взять с каждого фото.</p>
+<div id="refList"></div>
+<button id="refAdd" type="button">+ Добавить референс</button>
+<input id="refFile" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" multiple hidden>
+<p id="refHint">До 4 фото. Перетащите их сюда или вставьте из буфера обмена.</p>
+<p>Рекомендуется MOSS-Image SFT, 30 шагов, Guidance 4, Euler и Normal.</p>
+<p id="refError" role="alert"></p>
+<template id="refTemplate">
+ <div class="refItem">
+  <img alt="">
+  <div><label><span></span><select>
+   <option value="identity">Внешность</option>
+   <option value="source">Исходное фото</option>
+   <option value="outfit">Одежда</option>
+   <option value="pose">Поза</option>
+   <option value="background">Фон</option>
+   <option value="style">Стиль</option>
+   <option value="object">Предмет</option>
+  </select></label>
+  <div class="row"><button type="button" class="refReplace link">Заменить</button>
+  <button type="button" class="refRemove link danger">Удалить</button></div></div>
+ </div>
+</template>
 </section>
 <section id="plainControl" class="folded">
 <div class="between"><h2>ControlNet <small id="cnSummary"></small></h2>
@@ -1040,6 +1072,15 @@
      <textarea id="cardFull" rows="5" maxlength="16000" spellcheck="false" placeholder="Включите базовый тег и детали"></textarea>
     </div>
     <label class="cardMode">Использовать<select id="cardMode"><option value="full">Полный</option><option value="base">Базовый</option></select></label>
+    <div id="styleOptions" hidden>
+     <label>Семейство моделей
+      <select id="styleFamily">
+       <option value="">Все семейства</option>
+       STYLE_FAMILIES_HERE
+      </select>
+     </label>
+     <details class="loraPanel"><summary>LoRA стиля<span></span></summary></details>
+    </div>
     <p id="cardHint"></p>
    </div>
   </div>
@@ -1215,40 +1256,64 @@
  <form method="dialog">
   <h2 id="transferTitle">Перейти в конструктор</h2>
   <p>Промпт изменился в простом виде. Какой текст оставить?</p>
-  <button value="base"><b>Перенести в «Стиль»</b><small>Текущий текст заменит содержимое всех блоков конструктора.</small></button>
+  <button value="scene"><b>Перенести в «Сцену»</b><small>Стиль, персонаж и окружение очистятся. Базовый промпт сохранится.</small></button>
   <button value="restore"><b>Восстановить блоки</b><small>Вернуть текст до перехода в простой вид и отменить последние правки.</small></button>
   <button value="cancel" autofocus>Отмена</button>
  </form>
 </dialog>
 <dialog id="engineDialog" aria-labelledby="engineTitle">
 <div class="engineTitle">
-<h2 id="engineTitle">Настройки</h2>
+<div><h2 id="engineTitle">Настройки</h2>
+<p id="engineNote" role="status">Подключение к ComfyUI…</p></div>
 <button type="button" id="engineClose" aria-label="Закрыть настройки" title="Закрыть"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
 </div>
-<div id="engineTabs" role="tablist" aria-labelledby="engineTitle">
- <button type="button" role="tab" id="engineGenerationTab" aria-selected="true">Генерация</button>
- <button type="button" role="tab" id="engineOpenaiTab" aria-selected="false" tabindex="-1">OpenAI</button>
- <button type="button" role="tab" id="engineMobileTab" aria-selected="false" tabindex="-1">Галерея по Wi-Fi</button>
- <button type="button" role="tab" id="engineUpdatesTab" aria-selected="false" tabindex="-1">Обновления</button>
-</div>
 <div class="engineBody">
-<div id="engineGeneration" role="tabpanel" aria-labelledby="engineGenerationTab">
-<p id="engineNote" role="status">Подключение к ComfyUI…</p>
+<h3>Генерация</h3>
+<details id="engineModel" open>
+<summary data-glyph="hub">Модель и компоненты<small id="modelSummary"></small></summary>
+<div>
 <label for="checkpoint">Модель</label>
 <select id="checkpoint"><option>waiIllustriousSDXL_v170.safetensors</option></select>
+<div id="modelComponents"></div>
+<p id="modelHint" hidden></p>
+</div>
+</details>
+<div id="engineTransfer" hidden><span role="status"></span><progress></progress><button type="button">Отмена</button></div>
+<details id="enginePrompts">
+<summary data-glyph="prompt">Промпты<small id="profileSummary"></small></summary>
+<div>
+<label>Профиль промпта<select id="promptProfile"></select></label>
 <label for="qualityPrompt">Базовый промпт по умолчанию</label>
 <textarea id="qualityPrompt" rows="3" maxlength="16000" spellcheck="false" aria-describedby="qualityHint" placeholder="masterpiece, best quality, highres"></textarea>
 <p id="qualityHint">Заполняет промпт в новых вкладках обычной генерации, рандомайзера и теста LoRA. В каждой вкладке его можно изменить или удалить.</p>
+</div>
+</details>
+<details id="engineSampling">
+<summary data-glyph="sliders">Сэмплирование<small id="samplingSummary"></small></summary>
+<div>
 <div class="samplingFields">
 <label>Сэмплер<select id="sampler"></select></label>
 <label>Scheduler<select id="scheduler"><option>normal</option></select></label>
-</div>
-<div class="engineActions">
-<p id="engineSaveNote" role="status">Настройки сохраняются автоматически.</p>
-<button id="engineRefresh" type="button"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg>Обновить</button>
+<label id="shiftRow" hidden>Shift<input id="modelShift" type="number" step="0.1" min="0.1" max="100"></label>
 </div>
 </div>
-<div id="openaiKeys" role="tabpanel" aria-labelledby="engineOpenaiTab" hidden>
+</details>
+<details id="engineMemory">
+<summary data-glyph="activity">Память ComfyUI<small id="memorySummary"></small></summary>
+<div>
+<label for="gpuProfile">Профиль памяти</label>
+<select id="gpuProfile" aria-describedby="gpuProfileNote">
+ <option value="standard">Стандартный · резерв 2 ГБ</option>
+ <option value="reserve">Больше памяти для системы · резерв 4 ГБ</option>
+ <option value="cache">Кэш 4 узлов · резерв 2 ГБ · экспериментальный</option>
+</select>
+<p id="gpuProfileNote">Применится при следующем запуске ComfyUI из Genesect. Внешний сервер сохраняет свои настройки. Кэш может увеличить расход памяти.</p>
+</div>
+</details>
+<h3>Приложение</h3>
+<details id="engineOpenai">
+<summary data-glyph="sparkles">OpenAI<small>API-ключ</small></summary>
+<div id="openaiKeys">
  <div class="openaiKeyHeader">
   <label for="openaiKey">API-ключ OpenAI</label>
   <small id="openaiKeyStatus" role="status"></small>
@@ -1261,7 +1326,10 @@
  </div>
  <p id="openaiKeyHint">Ключ общий для всех проектов и хранится в зашифрованном виде для текущего пользователя Windows.</p>
 </div>
-<div id="mobileShare" role="tabpanel" aria-labelledby="engineMobileTab" hidden>
+</details>
+<details id="engineMobile">
+<summary data-glyph="gallery">Галерея по Wi-Fi<small>Доступ с телефона</small></summary>
+<div id="mobileShare">
  <p>С телефона можно смотреть и скачивать изображения и видео всех проектов, а также читать промпты.</p>
  <label id="shareNetwork">Сеть компьютера<select id="shareAddr"></select></label>
  <div class="between" id="shareSwitch"><span>Разрешить доступ по Wi-Fi</span><button type="button" role="switch" aria-label="Разрешить доступ по Wi-Fi" aria-checked="false" id="shareToggle" disabled></button></div>
@@ -1278,7 +1346,15 @@
   <p>Если Windows блокирует соединение, проверьте входящие подключения для Backend\python_embeded\python.exe. Галерее нужен только TCP-порт 8080 из домашней подсети. Отключать брандмауэр не нужно.</p>
  </details>
 </div>
-<div id="engineUpdates" role="tabpanel" aria-labelledby="engineUpdatesTab" hidden></div>
+</details>
+<details id="engineUpdateSettings">
+<summary data-glyph="download">Обновления<small>Версия и канал</small></summary>
+<div id="engineUpdates"></div>
+</details>
+</div>
+<div class="engineActions">
+<p id="engineSaveNote" role="status">Настройки генерации сохраняются автоматически.</p>
+<button id="engineRefresh" type="button" title="Обновить список моделей и параметры ComfyUI"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg>Обновить</button>
 </div>
 </dialog>
 <dialog id="modelCatalog" aria-labelledby="modelCatalogTitle">
@@ -1288,8 +1364,16 @@
    <button type="button" data-service="civitai" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7Z"/><path d="m15 9-3-1.6L8 10v4l4 2.5 3-1.6"/></svg>Civitai</button>
    <button type="button" data-service="hf" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10v.5m6-.5v.5M9 14q3 4 6 0"/></svg>Hugging Face</button>
   </div>
+  <button type="button" id="mcPacks" aria-pressed="false">Комплекты</button>
   <button type="button" id="mcKeyToggle" aria-controls="mcAccess" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 8-8 2 2m-5 1 2 2"/></svg>API-ключ</button>
   <button type="button" id="modelCatalogClose" data-mc-icon="close" aria-label="Закрыть хаб моделей" title="Закрыть хаб моделей"></button>
+ </div>
+ <div id="packPanel" hidden>
+  <section class="mcPanel">
+   <label>Архитектура<select id="packArch"><option value="moss_image">MOSS-Image</option><option value="anima">Anima</option></select></label>
+   <div id="packFiles"></div>
+   <div class="mcRow"><strong id="packTotal"></strong><button type="button" class="primary" id="installPack">Установить комплект</button></div>
+  </section>
  </div>
  <div id="mcBody">
   <div id="mcViewport">
@@ -1532,4 +1616,6 @@
 <nav id="filmstrip" aria-label="Соседние кадры"></nav>
 </dialog>
 <div id="undoBar" class="undoBar" hidden><span id="undoText" role="status"></span><button type="button" id="undoTrash">Отменить</button></div>
-<script>EDITOR_JS</script></html>
+<script type="application/json" id="editorConfig">{"token":"TOKEN_HERE","heights":HEIGHTS_HERE,"styles":STYLE_PRESETS_HERE,"maxSets":SCENE_SET_LIMIT_HERE,"loraMax":LORA_MAX_HERE}</script>
+<script>QR_JS</script>
+<script type="module">EDITOR_JS</script></html>

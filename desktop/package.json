@@ -1,15 +1,23 @@
 {
   "name": "genesect-desktop",
-  "version": "0.2.5-beta.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "tauri dev --no-dev-server",
     "build": "tauri build --no-bundle",
-    "assets": "node assets.mjs"
+    "assets": "node assets.mjs",
+    "types": "tsc --noEmit --allowJs --checkJs --strict --target ES2022 --module ESNext genesect/editor/api.js",
+    "format": "prettier --write \"genesect/**/*.js\" \"!genesect/qr.js\" \"tests/*.mjs\" \"*.mjs\"",
+    "format:check": "prettier --check \"genesect/**/*.js\" \"!genesect/qr.js\" \"tests/*.mjs\" \"*.mjs\""
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.9.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.56.1",
+    "prettier": "3.6.2",
+    "pyright": "1.1.407",
+    "typescript": "5.9.3",
     "vite": "^7.3.0"
   }
 }

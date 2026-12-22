@@ -177,9 +177,14 @@ class Setup : Form {
     }
     static long Remaining(Package item,string file,string suffix){
         var info=new FileInfo(file);
-        if(!info.Exists && item.path!=null && item.path.StartsWith("AI_Models/checkpoints/",StringComparison.Ordinal)){
-            var legacy=new FileInfo(Path.Combine(info.Directory.Parent.Parent.FullName,"Backend","ComfyUI","models","checkpoints",info.Name));
-            if(legacy.Exists)info=legacy;
+        if(!info.Exists && item.path!=null && item.path.StartsWith("AI_Models/",StringComparison.Ordinal)){
+            var kind=info.Directory.Name;
+            var folders=kind=="checkpoints"?new[]{"checkpoints","diffusion_models"}:
+                kind=="text_encoders"?new[]{"text_encoders","clip"}:kind=="vae"?new[]{"vae"}:new string[0];
+            foreach(var folder in folders){
+                var legacy=new FileInfo(Path.Combine(info.Directory.Parent.Parent.FullName,"Backend","ComfyUI","models",folder,info.Name));
+                if(legacy.Exists){info=legacy;break;}
+            }
         }
         if(!info.Exists)info=new FileInfo(file+suffix);
         return info.Exists ? Math.Max(0,item.size-info.Length) : item.size;
@@ -349,7 +354,7 @@ class Setup : Form {
             modelNotes.Text="Для тегов достаточно PixAI или WD. Если установлены оба, результаты объединяются. Для поиска художников добавьте Kaloscope.";
         }else if(key=="image"){
             modelHint.Text="Для генерации изображений достаточно одной модели";
-            modelNotes.Text="WAI и NoobAI работают с ControlNet для SDXL. Anima использует свой энкодер и VAE, они уже включены в загрузку. Общие файлы скачиваются один раз.";
+            modelNotes.Text="WAI и NoobAI работают с ControlNet для SDXL. В комплекты Anima и MOSS-Image входят энкодер и VAE. Общие файлы скачиваются один раз.";
         }else{
             modelHint.Text="Дополнительные модели для видео";
             modelNotes.Text="Наборы уже включают нужные энкодеры и VAE. При выборе двух моделей одного семейства общие файлы загружаются один раз.";

@@ -1,0 +1,433 @@
+"""Small, offline SafeTensors and HTTP fixtures. No GPU or installed weights needed."""
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+import comfy_backend as comfy
+import genesect_adaptive as adaptive
+import genesect_models as models
+import genesect_profiles as profiles
+import genesect_server as app
+
+
+def weights(tensors, meta=None):
+    header = {"__metadata__": meta or {}}
+    offset = 0
+    for name, shape in tensors.items():
+        end = offset + 4
+        header[name] = dict(dtype="F32", shape=shape, data_offsets=[offset, end])
+        offset = end
+    raw = json.dumps(header).encode()
+    raw += b" " * (-len(raw) % 8)
+    return len(raw).to_bytes(8, "little") + raw + bytes(offset)
+
+
+ANIMA = {"prefix.blocks.0.mlp.layer1.weight":[1], "prefix.llm_adapter.blocks.0.cross_attn.q_proj.weight":[1]}
+MOSS = {"shared_block_modulation.weight":[1], "layers.0.proj.ffn_up_gate.weight":[1]}
+SD = {"model.diffusion_model.input_blocks.0.0.weight":[320,4,3,3]}
+
+
+class ImageProfileTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.home = self.root / "Backend/ComfyUI"
+        self.checkpoints = self.root / "AI_Models/checkpoints"
+        self.home.mkdir(parents=True)
+        self.checkpoints.mkdir(parents=True)
+        self.loaders = dict(CheckpointLoaderSimple=[], UNETLoader=[], CLIPLoader=[], VAELoader=[])
+        for target in [patch.multiple(comfy, HOME=self.home, CHECKPOINT_DIR=self.checkpoints,
+                                      choices=lambda node, field:self.loaders[node]),
+                       patch.object(app, "ROOT", self.root / "projects")]:
+            target.start()
+            self.addCleanup(target.stop)
+        self.catalog = models.Catalog(self.home/"models", checkpoints=self.checkpoints)
+
+    def model(self, name, tensors, meta=None):
+        path = self.checkpoints / (name+".safetensors")
+        path.write_bytes(weights(tensors, meta))
+        self.loaders["CheckpointLoaderSimple"].append(path.name)
+        self.loaders["UNETLoader"].append(path.name)
+        return path
+
+    def enable(self, arch):
+        pack = profiles.PACKS[arch]
+        for kind, node in (("text_encoder","CLIPLoader"), ("vae","VAELoader")):
+            self.loaders[node] += [Path(profiles.FILES[k]["path"]).name for k in pack[kind]]
+
+    def test_header_cache_rename_and_replacement(self):
+        data = weights(ANIMA)
+        self.catalog.import_model(io.BytesIO(data), len(data), "disguised.safetensors", "checkpoint")
+        path = self.checkpoints/"disguised.safetensors"
+        with patch.object(profiles, "read_header", wraps=profiles.read_header) as reader:
+            for _ in range(3):
+                self.assertEqual(profiles.inspect(path)[0], "anima")
+            reader.assert_called_once()
+            path.write_bytes(weights(MOSS))
+            self.assertEqual(profiles.inspect(path)[0], "moss_image")
+            self.assertEqual(reader.call_count, 2)
+        path.write_bytes((10**12).to_bytes(8,"little"))
+        self.assertEqual(profiles.inspect(path)[0], "unknown")
+
+    def test_context_metadata_and_prompt_override(self):
+        for width, arch in [(768,"sd15"), (2048,"sdxl"), (1024,"unknown")]:
+            file = self.model(str(width), dict(SD, **{"x.attn2.to_k.weight":[640,width]}))
+            self.assertEqual(profiles.inspect(file)[0], arch)
+        file = self.model("noobai", dict(SD, **{"x.attn2.to_k.weight":[640,2048]}), {"modelspec.title":"Pony V6"})
+        self.assertEqual(comfy.resolve(dict(checkpoint=file.name))["prompt_profile"], "pony")
+        opts = comfy.resolve(dict(checkpoint=file.name, prompt_profile="legacy", prompt_auto=False))
+        self.assertEqual(opts["architecture"], "sdxl")
+        self.assertEqual(opts["prompt_profile"], "legacy")
+        graph, _ = comfy.build(dict(opts, size="1024x1024", seed=1, prompt="lamp"), "test", None, {})
+        self.assertEqual(graph["base"]["class_type"], "CheckpointLoaderSimple")
+        self.assertNotIn("encoder", graph)
+
+    def test_title_alone_cannot_choose_a_special_loader(self):
+        path = self.model("anima",{"foo":[1]},{"modelspec.title":"Anima aesthetic"})
+        self.assertEqual(profiles.describe(path,path.name)["architecture"],"unknown")
+        path = self.model("foo",{"foo":[1]},{"modelspec.architecture":"stable-diffusion-xl-v1-base"})
+        self.assertEqual(profiles.inspect(path)[0],"sdxl")
+
+    def test_project_switch_and_legacy_project(self):
+        original = app.project_command("/project/save",dict(name="Old",form=dict(scenes=[],template="first")))
+        for key in ("anima","moss_image"):
+            file = self.model(key,ANIMA if key=="anima" else MOSS)
+            self.enable(key)
+            settings = comfy.resolve(dict(checkpoint=file.name,shift=4.5))
+            saved = app.project_command("/project/save",dict(name=key,form=dict(scenes=[],engine=settings)))
+            loaded = app.project_command("/project/open",dict(id=saved["id"]))
+            self.assertEqual(loaded["form"]["engine"],settings)
+        old = app.project_command("/project/open",dict(id=original["id"]))
+        self.assertNotIn("engine",old["form"])
+        self.assertEqual(old["form"]["template"],"first")
+
+    def test_header_drop_and_verified_profile(self):
+        for tensors, arch in [(ANIMA,"anima"), (MOSS,"moss_image"), ({},"unknown")]:
+            raw = weights(tensors)
+            header = json.loads(raw[8:8+int.from_bytes(raw[:8],"little")])
+            self.assertEqual(app.command("/model-catalog/header",dict(tensors=header))["architecture"],arch)
+        path = self.model("pony", dict(SD, **{"x.attn2.to_k.weight":[640,2048]}))
+        self.catalog.remember_source(path,profiles.FILES["m1"])
+        self.assertEqual(profiles.describe(path,path.name)["confidence"],"sha256")
+        self.assertEqual(profiles.describe(path,path.name)["prompt_profile"],"legacy")
+        path.write_bytes(weights(MOSS))
+        self.assertEqual(profiles.describe(path,path.name)["prompt_profile"],"moss_image")
+
+    def test_extra_paths_and_renamed_encoder(self):
+        folder = self.root / "external"
+        folder.mkdir()
+        (self.home/"extra_model_paths.yaml").write_text("extra:\n  text_encoders: ../../external\n")
+        file = folder/"other.safetensors"
+        file.write_bytes(weights({"model.layers.0.self_attn.q_norm.weight":[1],
+                                  "model.layers.0.post_attention_layernorm.weight":[1024]}))
+        available = dict(text_encoder=[file.name], vae=[])
+        self.assertEqual(comfy.components("anima",comfy.model_dirs(),available)["text_encoder"], [file.name])
+        self.assertFalse(comfy.components("moss_image",comfy.model_dirs(),available)["text_encoder"])
+
+    def test_anima_missing_and_turbo(self):
+        file = self.model("renamed", ANIMA, {"modelspec.title":"Turbo"})
+        d = dict(checkpoint=file.name, size="768x768", prompt="p", seed=7)
+        with self.assertRaisesRegex(ValueError, "энкодер"):
+            comfy.resolve(d)
+        self.enable("anima")
+        self.assertEqual(comfy.describe_model(file.name,comfy.model_dirs())["defaults"]["guidance"],1)
+        graph, _ = comfy.build(d, "test", None, {})
+        self.assertEqual(graph["sample"]["inputs"]["cfg"],1)
+        self.assertEqual(graph["sample"]["inputs"]["steps"],10)
+        self.assertEqual(graph["encoder"]["inputs"]["type"],"stable_diffusion")
+        self.assertEqual(graph["decode"]["inputs"]["vae"],["vae",0])
+        with self.assertRaisesRegex(ValueError, "ControlNet"):
+            comfy.build(dict(d,controls=[{"model":"test"}]), "test", None, {})
+        with self.assertRaisesRegex(ValueError, "совместимость"):
+            comfy.build(dict(d,loras=[dict(id="ink",weight=1)]),"test",None,{"ink":"ink_sdxl.safetensors"})
+
+    def test_moss_graph_and_both_upscale_passes(self):
+        file = self.model("x", MOSS)
+        self.enable("moss_image")
+        d = dict(checkpoint=file.name, size="1024x1024", prompt="p", seed=33, shift=4.2,
+                 hires=dict(scale=1.5, denoise=.3))
+        graph, size = comfy.build(d, "test", None, {})
+        self.assertEqual(size,(1536,1536))
+        self.assertEqual(graph["base"]["class_type"], "UNETLoader")
+        self.assertEqual(graph["encoder"]["inputs"]["type"],"moss_image")
+        self.assertEqual(graph["empty"]["class_type"],"EmptyFlux2LatentImage")
+        self.assertEqual(graph["shift"]["class_type"], "ModelSamplingAuraFlow")
+        self.assertEqual(graph["slg"]["inputs"]["single_layers"],"22")
+        self.assertEqual(graph["scale"]["inputs"]["width"],768)
+        for stage in ("sample","refine"):
+            self.assertEqual(graph[stage]["inputs"]["model"],["slg",0])
+        graph, _ = comfy.build(d,"test","original.png",{})
+        self.assertIn("encode",graph)
+        self.assertNotIn("empty",graph)
+
+    def test_moss_edit_graph_and_reserved_adapter(self):
+        model = self.model("moss_sft", MOSS)
+        self.enable("moss_image")
+        filename = profiles.MOSS_EDIT.replace("/", "\\")
+        self.loaders["LoraLoaderModelOnly"] = [filename]
+        self.loaders["LoraLoader"] = [filename, "portrait.safetensors"]
+        self.assertEqual(list(comfy.catalog().values()), ["portrait.safetensors"])
+        ref = dict(source="a"*64, role="identity")
+        edit = dict(weight=.85, images=[ref, dict(ref, role="outfit")])
+        request = dict(checkpoint=model.name, prompt="a portrait", negative="blur", w=1024, h=1024,
+                       moss_edit=edit)
+        saved, _ = app.control_dirs()
+        saved.mkdir(parents=True)
+        (saved / (ref["source"] + ".png")).write_bytes(b"photo")
+        with self.assertRaisesRegex(ValueError, "Edit LoRA"):
+            app.prepare_job("/manual/start", request)
+        with patch.object(comfy, "moss_edit_status", return_value="installed"):
+            data = app.prepare_job("/manual/start", request)["data"]
+            payload = {**data["options"], **data["images"][0]}
+            graph, _ = comfy.build(payload, "test", None, {})
+            self.assertEqual(graph["editLora"]["inputs"]["lora_name"], filename)
+            self.assertEqual(graph["editLora"]["inputs"]["strength_model"], .85)
+            self.assertEqual(graph["slg"]["inputs"]["model"], ["editLora", 0])
+            self.assertEqual(graph["ref1"]["inputs"]["image"], "test_ref1.png")
+            for name in ("pos", "neg"):
+                self.assertEqual(graph[name]["class_type"], "TextEncodeMOSSImageEdit")
+                inputs = graph[name]["inputs"]
+                self.assertEqual(inputs["edit_format"], "Moss-Image-Edit")
+                self.assertEqual(inputs["vae"], ["vae", 0])
+                self.assertEqual(inputs["images.image_0"], ["refSize0", 0])
+                self.assertEqual(inputs["images.image_1"], ["refSize1", 0])
+            self.assertIn("image 2", graph["pos"]["inputs"]["prompt"])
+            self.assertIn("clothing", graph["pos"]["inputs"]["prompt"])
+            self.assertEqual(graph["neg"]["inputs"]["prompt"], "blur")
+            self.assertEqual(payload["prompt"], "a portrait")
+            with self.assertRaisesRegex(ValueError, "только для MOSS"):
+                app.moss_edit_settings(edit, "sdxl")
+            for bad in [dict(images=[]), dict(images=[ref]*5), dict(edit, weight=0),
+                        dict(images=[dict(ref, role="bad")]), dict(images=[dict(ref, source="../a")])]:
+                with self.assertRaises(ValueError):
+                    app.moss_edit_settings(bad, "moss_image")
+            payload.pop("moss_edit")
+            graph, _ = comfy.build(payload, "test", None, {})
+            self.assertNotIn("editLora", graph)
+            self.assertEqual(graph["pos"]["class_type"], "CLIPTextEncode")
+
+    def test_preflight_and_graph_agree_on_limits_and_recommendations(self):
+        file = self.model("first", ANIMA)
+        self.enable("anima")
+        d = dict(w=2048, h=1024, checkpoint=file.name, prompt="lamp", seed=5)
+        job = app.prepare_job("/manual/start", d)
+        opts = job["data"]["options"]
+        self.assertEqual(opts["size"], "2048x1024")
+        self.assertEqual(comfy.build(dict(opts, prompt="lamp", seed=5), "test", None, {})[1], (2048, 1024))
+        for width, mode, scale, message in [(20000, "base", 1.5, "16384"), (2048, "hires", 2, "Upscale"),
+                                             (1024, "upscale", 1.001, "Upscale")]:
+            with self.subTest(width=width, mode=mode):
+                with self.assertRaisesRegex(ValueError, message):
+                    app.prepare_job("/manual/start", dict(d, w=width, mode=mode, scale=scale, denoise=.4))
+                params = dict(opts, size=f"{width}x1024", prompt="lamp", seed=5)
+                if mode != "base":
+                    params[mode] = dict(scale=scale, denoise=.4)
+                with self.assertRaisesRegex(ValueError, message):
+                    comfy.build(params, "test", None, {})
+
+    def test_all_enabled_random_sizes_checked_before_submission(self):
+        file = self.model("first", ANIMA)
+        self.enable("anima")
+        formats = [dict(enabled=False, w=20000, h=512), dict(enabled=True, w=768, h=512),
+                   dict(enabled=True, w=20000, h=512)]
+        d = dict(w=1024, h=1024, checkpoint=file.name, template="lamp", count=1,
+                 size_pool=dict(enabled=True, formats=formats))
+        with patch.object(app.RNG, "choice", side_effect=lambda seq: seq[0]):
+            with self.assertRaisesRegex(ValueError, "Формат 3"):
+                app.prepare_job("/start", d)
+        formats[2]["enabled"] = False
+        self.assertEqual(app.prepare_job("/start", d)["data"]["images"][0]["size"], "768x512")
+
+    def test_preflight_rejects_mismatched_adapter_before_enqueue(self):
+        file = self.model("first",MOSS)
+        self.enable("moss_image")
+        d = dict(w=1024,h=1024,count=1,checkpoint=file.name,prompt="lamp",loras=[dict(id="ink",weight=1)])
+        with patch.object(comfy,"catalog",return_value={"ink":"ink_sdxl.safetensors"}):
+            with self.assertRaisesRegex(ValueError,"совместимость"):
+                app.prepare_job("/manual/start",d)
+
+    def test_job_freezes_model_components_and_profile(self):
+        moss, anima = self.model("first",MOSS), self.model("second",ANIMA)
+        self.enable("moss_image")
+        self.enable("anima")
+        request = dict(w=1024,h=1024,count=1,checkpoint=moss.name,shift=5.5,prompt="lamp",
+                       text_encoder=self.loaders["CLIPLoader"][1], quality_prompt="highres")
+        original = app.prepare_job("/manual/start",request)
+        request.update(checkpoint=anima.name,template="paint",shift=3,text_encoder=self.loaders["CLIPLoader"][-1])
+        second = app.prepare_job("/start",request)["data"]
+        first = json.loads(original["raw"])
+        self.assertEqual(first["options"]["text_encoder"],self.loaders["CLIPLoader"][1])
+        self.assertNotIn("quality_prompt",first["options"])
+        self.assertEqual(second["options"]["architecture"],"anima")
+        saved = app.recorded_settings(first, first["images"][0])
+        self.assertEqual((saved["shift"],saved["prompt_profile"]),(5.5,"moss_image"))
+        self.assertEqual(app.project_form(dict(scenes=[],engine=saved))["engine"]["vae"],saved["vae"])
+        self.loaders["CLIPLoader"].remove(saved["text_encoder"])
+        with self.assertRaisesRegex(ValueError,"энкодер"):
+            comfy.build({**first["options"],**first["images"][0]}, "test", None, {})
+
+    def test_cancelled_pack_is_resumable(self):
+        raw = weights(ANIMA)
+        target = self.checkpoints / "example.safetensors"
+        item = dict(size=len(raw), sha=hashlib.sha256(raw).hexdigest(), url="https://huggingface.co/example")
+        def stream(*args):
+            response = io.BytesIO(raw)
+            response.headers = {"Content-Range":f"bytes 0-{len(raw)-1}/{len(raw)}"}
+            response.status = 206
+            self.catalog.command("cancel", {"job":"trial"}, self.root)
+            return response
+        self.catalog.state.update(phase="running",job="trial",done=0)
+        with patch.object(models,"connect",side_effect=stream):
+            self.catalog.install([(target,item)])
+        self.assertEqual(self.catalog.state["phase"], "cancelled")
+        self.assertFalse(target.exists())
+        self.assertTrue(target.with_name(target.name+".genesect-pack.part").exists())
+        with self.assertRaises(ValueError):
+            self.catalog.command("install",dict(architecture="anima",ids=["encoder","bogus"]),self.root)
+
+    def test_pack_checksum_and_resume(self):
+        raw = weights(ANIMA)
+        target = self.checkpoints / "example.safetensors"
+        item = dict(size=len(raw), sha=hashlib.sha256(raw).hexdigest(), url="https://huggingface.co/example")
+        def stream(*args):
+            response = io.BytesIO(raw)
+            response.headers = {"Content-Range":f"bytes 0-{len(raw)-1}/{len(raw)}"}
+            response.status = 206
+            return response
+        self.catalog.state.update(done=0)
+        with patch.object(models,"connect",side_effect=stream):
+            self.catalog.install([(target,dict(item,sha="a"*64))])
+            self.assertIn("SHA-256",self.catalog.state["message"])
+            self.assertFalse(target.exists())
+            self.catalog.install([(target,item)])
+            self.assertEqual(target.read_bytes(),raw)
+        # Reconstruct a completed range interrupted just before final verification.
+        partial = target.with_name(target.name+".genesect-pack.part")
+        target.rename(partial)
+        partial.with_suffix(".ranges").write_text(item["sha"]+"\n0\n")
+        with patch.object(models,"connect") as network:
+            self.catalog.install([(target,item)])
+            network.assert_not_called()
+            self.assertEqual(target.read_bytes(),raw)
+
+
+class AdaptiveTests(unittest.TestCase):
+    def test_routing_and_task_variation(self):
+        for profile in adaptive.STYLES:
+            for field in [*adaptive.TASKS,"plainPrompt"]:
+                data = dict(prompt_profile=profile, field=field, instruction="красный шарф", count=3,
+                            parts=["snow"], locked=[0], detail="high", variant="aesthetic")
+                local, brief, _ = adaptive.brief(data,False)
+                self.assertIn("красный шарф",brief)
+                self.assertIn("snow", brief)
+                self.assertNotIn("150 CLIP",local)
+                remote = adaptive.brief(dict(data,provider="openai"),False)[0]
+                self.assertNotEqual(local,remote)
+                self.assertIn("negative",adaptive.brief(data,True)[0])
+        with patch.object(app.ASSISTANT,"improve",return_value={"legacy":True}) as old, \
+             patch.object(adaptive,"improve",return_value={"new":True}) as new:
+            for route in ("/prompt/improve","/prompt/negative"):
+                self.assertTrue(app.command(route,{"prompt_profile":"legacy"})["legacy"])
+                self.assertTrue(app.command(route,{"prompt_profile":"moss_image"})["new"])
+            self.assertEqual((old.call_count,new.call_count),(2,2))
+
+    def test_anima_blocks_have_independent_instructions_for_both_providers(self):
+        for field in ("environment", "scene_tags", "character_tags", "base_tags"):
+            for provider in ("local", "openai"):
+                with self.subTest(field=field, provider=provider):
+                    data = dict(prompt_profile="anima", variant="aesthetic", mode="random", field=field,
+                                parts=["red coat"], instruction="старый порт", count=3, provider=provider)
+                    rules, context, _ = adaptive.brief(data, False)
+                    self.assertIn(adaptive.TASKS[field], rules)
+                    self.assertIn(adaptive.ANIMA_BLOCKS[field], rules)
+                    self.assertNotIn("put count tags", rules)
+                    self.assertNotIn("include every requested attribute", rules)
+                    self.assertNotIn("Preserve counts and identities", rules)
+                    payload = json.loads(context)
+                    self.assertNotIn("parts", payload)
+                    self.assertIn("red coat", str(payload["reference_only_do_not_repeat"]))
+                    self.assertEqual(payload["instruction"], "старый порт")
+                    self.assertNotIn("optional_inspiration_by_variant", payload)
+                    _, random_brief, _ = adaptive.brief(dict(data, instruction=""), False)
+                    self.assertEqual(len(json.loads(random_brief)["optional_inspiration_by_variant"]), 3)
+
+    def test_anima_local_block_retry_stays_in_scope(self):
+        data = dict(prompt_profile="anima", variant="turbo", field="environment", count=2,
+                    instruction="рассвет", parts=["1girl", "red coat"], request="retry")
+        assistant = MagicMock(active=None)
+        prompts = []
+
+        def attempt(args, *_):
+            prompts.append(Path(args[args.index("-f")+1]).read_text("utf8"))
+            self.assertEqual(args[args.index("--grammar")+1].count("user instruction"), 2)
+            return b"", b"", 0, False
+        assistant._run_attempt.side_effect = attempt
+        assistant._decode.side_effect = [[dict(prompt="misty hills")]*2,
+                                         [dict(prompt="frosty pine grove"), dict(prompt="river at dawn")]]
+        result = adaptive.improve(assistant, data, lambda: False, False, None)
+        self.assertEqual(len(result["variants"]), 2)
+        self.assertEqual(len(prompts), 2)
+        for rules in prompts:
+            self.assertIn("No characters", rules)
+            self.assertNotIn("optional_inspiration_by_variant", rules)
+            self.assertNotIn("independent scene", rules)
+            self.assertNotIn("Include ALL", rules)
+            self.assertNotIn("objects, poses and locations", rules)
+
+    def test_anima_whole_prompt_and_negative_are_separate(self):
+        data = dict(count=1, prompt_profile="anima", field="prompt_tags", variant="aesthetic")
+        rules = adaptive.brief(data, False)[0]
+        self.assertIn("omit character tags", rules)
+        self.assertIn("Aesthetic version", rules)
+        self.assertNotIn("Aesthetic version", adaptive.brief(dict(data, variant="turbo"), False)[0])
+        negative = adaptive.brief(dict(data, field="environment"), True)[0]
+        self.assertIn("negative prompts", negative)
+        self.assertNotIn("No characters", negative)
+        self.assertNotIn("put count tags", negative)
+
+    def test_exclusions_do_not_echo_positive_scene(self):
+        data = dict(count=1,prompt_profile="sd15",field="plainNeg",positive="wooden boat on open sea",
+                    inherited="noise",categories=["artifacts","quality"])
+        rules,context,_ = adaptive.brief(data,True)
+        self.assertIn("protected_scene_do_not_output",json.loads(context))
+        self.assertNotIn("Preserve counts",rules)
+        row = adaptive.variants(data,["wooden boat on open sea, no water, noise, jpeg artifacts"],True)["variants"][0]
+        self.assertEqual(row["add"],[dict(tag="jpeg artifacts")])
+
+    def test_remote_request_without_network(self):
+        remote = MagicMock(model="test")
+        response = remote.connection.getresponse.return_value.__enter__.return_value
+        response.status = 200
+        response.read.return_value = json.dumps(dict(status="completed",output=[dict(type="message",
+            content=[dict(type="output_text",text=json.dumps(dict(variants=["A still life."])))])])).encode()
+        with patch.object(adaptive.cloud,"settings",return_value=dict(saved=False)), \
+             patch.object(adaptive.cloud,"resolve_key",return_value="test"):
+            result = adaptive.remote_generate(remote,"No tags","red teapot",1,900)
+        self.assertEqual(result,["A still life."])
+        method,route,body,_ = remote.connection.request.call_args.args
+        self.assertEqual((method,route),("POST","/v1/responses"))
+        payload = json.loads(body)
+        self.assertTrue(payload["text"]["format"]["strict"])
+        self.assertFalse(payload["store"])
+        remote.connection.close.assert_called_once()
+
+    def test_context_is_not_an_edit_and_locks_are_preserved(self):
+        data = dict(count=1, prompt_profile="sdxl",field="prompt_tags",parts=["sea","boat"])
+        row = adaptive.variants(data,["boat in a stormy sea"],False)["variants"][0]
+        self.assertEqual(row["remove"],[])
+        data.update(field="plainPrompt",locked=[1])
+        row = adaptive.variants(data,["boat, sunset"],False)["variants"][0]
+        self.assertEqual(row["remove"],[0])
+        self.assertEqual(row["add"],[dict(tag="sunset")])
+
+    def test_pony_scores_only_on_positive_final(self):
+        data = dict(count=1, prompt_profile="pony",field="prompt_tags")
+        for negative in (True,False):
+            row = adaptive.variants(data,["blue sky"],negative)["variants"][0]
+            self.assertEqual(row["add"][0]["tag"]=="score_9",not negative)
+

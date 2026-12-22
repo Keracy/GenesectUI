@@ -1,6 +1,13 @@
 # Track only source and packaging definitions from this portable installation.
 /*
 !/.gitignore
+!/.editorconfig
+!/Check.cmd
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/check.yml
 !/README.md
 !/assets/
 !/Release.cmd

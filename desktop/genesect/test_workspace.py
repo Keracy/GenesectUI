@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -32,8 +33,7 @@ class WorkspaceTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for key, value in dict(ROOT=Path(tmp.name), TASK={}, RESULTS={}, WAITING=[], active_sources=set(),
-                               folder=None, last_image=None).items():
+        for key, value in dict(ROOT=Path(tmp.name), JOBS=app.GenerationQueue(), RESULTS={}).items():
             override = patch.object(app, key, value)
             override.start()
             self.addCleanup(override.stop)
@@ -90,6 +90,75 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(data["settings"]["upscale"]["steps"], 12)
         self.assertNotIn("steps", data["settings"])
 
+    def test_gallery_scan_does_not_block_status(self):
+        entered, release, replied = threading.Event(), threading.Event(), threading.Event()
+
+        def scan(*args, **kwargs):
+            entered.set()
+            release.wait(5)
+            return []
+
+        def status():
+            app.command("/task", {})
+            replied.set()
+
+        with patch.object(app, "gallery_index", side_effect=scan):
+            reader = threading.Thread(target=self.request, args=("gallery",))
+            reader.start()
+            self.assertTrue(entered.wait(2))
+            poll = threading.Thread(target=status)
+            poll.start()
+            try:
+                self.assertTrue(replied.wait(1))
+            finally:
+                release.set()
+                reader.join()
+                poll.join()
+
+    def test_index_reuses_metadata_and_reconciles_external_changes(self):
+        base = app.new_series(self.pid, "A")
+        folder = app.image_directory(base.name)
+        name = "0001_1.png"
+        image = folder / (base.name + "_" + name)
+
+        def draw(path, stamp):
+            png = PngInfo()
+            png.add_text("unsloth", '{"created_at":' + str(stamp) + '}')
+            app.Image.new("RGB", (4, 4)).save(path, pnginfo=png)
+
+        draw(image, 100)
+        first = self.request("gallery")
+        index = app.ROOT / "_editor/gallery-v1.sqlite3"
+        self.assertTrue(index.is_file())
+        with patch.object(app, "png_created_at", side_effect=AssertionError("uncached PNG")), \
+                patch.object(app, "gallery_marker", side_effect=AssertionError("uncached marker")):
+            self.assertEqual(self.request("gallery"), first)
+        self.request("picture/favorite", series=base.name, file=name, favorite=True)
+        draw(image, 12345)
+        other = folder / (base.name + "_0002_2.png")
+        draw(other, 12346)
+        group = self.request("gallery")["groups"][0]
+        self.assertEqual(group["created"], {name: 12345, "0002_2.png": 12346})
+        self.assertEqual(group["favorites"], [name])
+        other.unlink()
+        renamed = self.request("project/save", **dict(self.project, name="Renamed"))
+        updated = self.request("gallery")["groups"][0]
+        self.assertEqual(updated["files"], [name])
+        self.assertEqual(updated["project"], renamed["name"])
+        self.request("project/delete", id=self.pid, revision=renamed["revision"])
+        self.assertFalse(self.request("gallery")["groups"])
+        self.assertEqual(app.command("/gallery", dict(project_id=""))["groups"][0]["files"], [name])
+
+    def test_missing_and_unreadable_index_never_hides_originals(self):
+        self.series("0001")
+        expected = self.request("gallery")
+        index = app.ROOT / "_editor/gallery-v1.sqlite3"
+        index.unlink()
+        self.assertEqual(self.request("gallery"), expected)
+        self.assertTrue(index.is_file())
+        index.write_bytes(b"not a database")
+        self.assertEqual(self.request("gallery"), expected)
+
     def test_gallery_uses_frame_creation_instead_of_series_or_copy_time(self):
         source = self.series("0001")
         png = PngInfo()
@@ -140,17 +209,39 @@ class WorkspaceTest(unittest.TestCase):
         self.request("project/delete", id=self.pid, revision=self.project["revision"])
         self.assertFalse(app.session_path(self.pid).exists())
 
+    def test_damaged_inactive_history_is_isolated_and_preserved(self):
+        active, other = ("a0000000-0000-4000-8000-00000000000" + n for n in "12")
+        session = dict(active=active, tabs=[dict(id=t, mode=1, draft={"prompt": t}) for t in (active, other)])
+        self.request("studio/save", session=session)
+        source = self.series("0021")
+        frame = sorted(source.glob("*.png"))[0]
+        app.save_tab_results(active, self.pid, dict(history={(source.name, frame.name): True}))
+        path = app.result_path(other, self.pid)
+        for raw in (b"{", b'[]', b'{"revision":null}', b'{"history":[["bad"]]}', b'{"history":{}}',
+                    b'{"history":[["series",42]]}', b'{"kind":"lab","frames":[null]}'):
+            with self.subTest(raw=raw):
+                app.RESULTS.clear()
+                path.write_bytes(raw)
+                with self.assertLogs("genesect", level="WARNING"):
+                    loaded = self.request("studio/load")
+                self.assertEqual(loaded["session"], session)
+                self.assertEqual(loaded["history_warnings"], [other])
+                self.assertEqual(self.request("studio/frames", tab_id=active)["frames"], [app.frame_ref(frame)])
+                self.assertEqual(self.request("studio/frames", tab_id=other)["frames"], [])
+                self.assertTrue(any(f.read_bytes() == raw for f in path.parent.glob(path.name + ".*.invalid")))
+                self.assertNotIn("history_warnings", self.request("studio/load"))
+
     def test_offline_tab_results_survive_restart_and_respect_trash(self):
         tab = "a0000000-0000-4000-8000-000000000003"
         self.request("studio/save", session=dict(active=tab, tabs=[dict(id=tab, mode=1, draft={})]))
         source = self.series("0021")
-        app.TASK.update(kind="manual", project_id=self.pid, job=dict(tab=tab))
+        app.JOBS.task.update(kind="manual", project_id=self.pid, job=dict(tab=tab))
         refs = []
         for path in sorted(source.glob("*.png"), reverse=True):
             app.record_result(path, b"frame")
             refs.append(app.frame_ref(path))
         app.RESULTS.clear()
-        app.TASK.clear()
+        app.JOBS.task.clear()
         self.request("picture/trash", **refs[0])
         self.request("studio/load")
         self.assertEqual(self.request("studio/frames", tab_id=tab)["frames"], refs[1:])
@@ -161,6 +252,166 @@ class WorkspaceTest(unittest.TestCase):
         self.assertFalse(app.result_path(tab, self.pid).exists())
         self.assertTrue(app.gallery_file(source.name, refs[0]["file"]).is_file())
 
+    def test_session_write_does_not_block_status(self):
+        started, release = threading.Event(), threading.Event()
+        session = dict(active=None, tabs=[])
+        errors = []
+
+        def blocked_write(path, data):
+            started.set()
+            release.wait(5)
+
+        def save():
+            try:
+                self.request("studio/save", session=session)
+            except Exception as exc:
+                errors.append(exc)
+
+        with patch.object(app, "atomic_write", side_effect=blocked_write):
+            worker = threading.Thread(target=save)
+            worker.start()
+            try:
+                self.assertTrue(started.wait(2))
+                self.assertTrue(app.LOCK.acquire(timeout=1))
+                try:
+                    self.assertFalse(app.task_status()["queue"]["waiting"])
+                finally:
+                    app.LOCK.release()
+            finally:
+                release.set()
+                worker.join(3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(errors, [])
+
+    def test_temporary_read_error_does_not_replace_saved_history(self):
+        tab = "a0000000-0000-4000-8000-000000000003"
+        self.request("studio/save", session=dict(active=tab, tabs=[dict(id=tab, mode=1, draft={})]))
+        series = self.series("0021")
+        app.JOBS.task.update(kind="manual", project_id=self.pid, job=dict(tab=tab))
+        frames = [series / f"{i:04d}_{i}.png" for i in range(1, 6)]
+        for frame in frames:
+            frame.write_bytes(b"frame")
+        for frame in frames[:3]:
+            app.record_result(frame, b"frame")
+        path = app.result_path(tab, self.pid)
+        journal = app.storage.journal(path)
+        original = path.read_bytes(), journal.read_bytes()
+        app.RESULTS.clear()
+        with patch.object(app.storage, "read_history", side_effect=PermissionError("busy")):
+            self.assertEqual(self.request("studio/load")["history_warnings"], [tab])
+            app.record_result(frames[3], b"frame")
+            self.assertEqual((path.read_bytes(), journal.read_bytes()), original)
+            self.assertIn("busy", self.request("studio/frames", tab_id=tab)["error"])
+        app.record_result(frames[4], b"frame")
+        app.RESULTS.clear()
+        self.assertNotIn("history_warnings", self.request("studio/load"))
+        results = self.request("studio/frames", tab_id=tab)
+        self.assertFalse(results["error"])
+        self.assertEqual([f["file"] for f in results["frames"]], [p.name for p in frames])
+
+    def test_history_append_failure_is_repaired_on_next_save(self):
+        tab = "a0000000-0000-4000-8000-000000000003"
+        self.request("studio/save", session=dict(active=tab, tabs=[dict(id=tab, mode=1, draft={})]))
+        series = self.series("0021")
+        app.JOBS.task.update(kind="manual", project_id=self.pid, job=dict(tab=tab))
+        for i in range(1, 4):
+            path = series / f"{i:04d}_{i}.png"
+            path.write_bytes(b"frame")
+            app.record_result(path, b"frame")
+        path = series / "0004_4.png"
+        path.write_bytes(b"frame")
+        with patch.object(app.storage, "save_history", side_effect=OSError("disk full")):
+            app.record_result(path, b"frame")
+        self.assertIn("disk full", self.request("studio/frames", tab_id=tab)["error"])
+        data = app.RESULTS[tab, self.pid]
+        app.save_tab_results(tab, self.pid, data, finished=True)
+        app.RESULTS.clear()
+        self.request("studio/load")
+        results = self.request("studio/frames", tab_id=tab)
+        self.assertFalse(results["error"])
+        self.assertEqual(len(results["frames"]), 4)
+
+    def test_history_journal_restarts_after_interruption(self):
+        tab = "a0000000-0000-4000-8000-000000000003"
+        self.request("studio/save", session=dict(active=tab, tabs=[dict(id=tab, mode=1, draft={})]))
+        series = self.series("0021")
+        app.JOBS.task.update(kind="manual", project_id=self.pid, job=dict(tab=tab))
+        for i in range(1, 8):
+            path = series / f"{i:04d}_{i}.png"
+            path.write_bytes(b"frame")
+            app.record_result(path, b"frame")
+        path = app.result_path(tab, self.pid)
+        self.assertEqual(len(json.loads(path.read_bytes())["history"]), 4)
+        journal = app.storage.journal(path)
+        with journal.open("ab") as stream:
+            stream.write(b'{"add":[')
+        app.RESULTS.clear()
+        self.assertEqual(self.request("studio/load")["history_warnings"], [tab])
+        self.assertFalse(journal.exists())
+        for _ in range(2):
+            app.RESULTS.clear()
+            self.request("studio/load")
+            frames = self.request("studio/frames", tab_id=tab)["frames"]
+            self.assertEqual([f["file"] for f in frames], [f"{i:04d}_{i}.png" for i in range(1, 8)])
+
+    def test_paged_gallery_order_scope_and_favorites(self):
+        one, two = self.series("0021"), self.series("0022")
+        self.request("picture/favorite", series=one.name, file="0001_1.png", favorite=True)
+        dates = {(one.name, "0002_2.png"): 4, (two.name, "0002_2.png"): 3,
+                 (one.name, "0001_1.png"): 2, (two.name, "0001_1.png"): 1}
+        with patch.object(app, "frame_created_at", lambda path, stat: dates[path.parent.name, path.name]):
+            first = self.request("gallery", limit=2)
+            self.assertEqual(first["total"], 4)
+            self.assertEqual([p["created"] for p in first["items"]], [4, 3])
+            page = self.request("gallery", cursor=first["cursor"], offset=2, limit=2)
+            self.assertEqual([p["created"] for p in page["items"]], [2, 1])
+            with self.assertRaises(ValueError):
+                app.command("/gallery", dict(project_id=self.other, cursor=first["cursor"], limit=1))
+            self.assertEqual(self.request("gallery", mode="favorites", limit=2)["total"], 1)
+            self.assertTrue(page["items"][0]["favorite"])
+            with self.assertRaises(ValueError):
+                self.request("gallery", limit=-1)
+
+    def test_gallery_skips_other_project_directories(self):
+        target = app.new_series(self.pid, "A")
+        other = app.new_series(self.other, "B")
+        for series in (target, other):
+            (app.image_directory(series.name) / (series.name + "_0001_1.png")).write_bytes(b"frame")
+        with patch.object(app.gallery, "files", wraps=app.gallery.files) as listing:
+            self.assertEqual(len(self.request("gallery")["groups"]), 1)
+            self.assertIsNone(app.JOBS.folder)
+            self.assertNotIn(app.image_directory(other.name), [call.args[0] for call in listing.call_args_list])
+
+    def test_control_cleanup_ignores_stale_scan_and_keeps_trash_references(self):
+        saved, spare = app.control_dirs()
+        raw = b"\x89PNG\r\n\x1a\n" + b"preview"
+        key = app.hashlib.sha256(raw).hexdigest()
+        filename = key + ".png"
+        app.atomic_write(saved / filename, raw)
+        event = threading.Event()
+        scan = app.control_usage
+
+        def changed(scope):
+            self.assertEqual(scope, "series")
+            event.set()
+            return set()
+
+        with patch.object(app, "CONTROL_GC", event):
+            with patch.object(app, "control_usage", side_effect=changed):
+                app.maintain_controls(expire=True)
+            self.assertTrue((saved / filename).exists())
+            event.clear()
+            app.maintain_controls()
+            self.assertTrue((spare / filename).exists())
+            parent = self.series("0001")
+            app.save_json(parent / "queue.json", dict(images=[], options=dict(controls=[dict(map=key)])))
+            for name in ("0001_1.png", "0002_2.png"):
+                self.request("picture/trash", series=parent.name, file=name)
+            event.clear()
+            self.assertIn(key, scan("series"))
+            app.maintain_controls()
+            self.assertEqual((saved / filename).read_bytes(), raw)
+
     def test_session_keeps_temporary_control_maps(self):
         tab = "a0000000-0000-4000-8000-000000000004"
         with tempfile.TemporaryDirectory() as tmp:
@@ -170,17 +421,22 @@ class WorkspaceTest(unittest.TestCase):
             asset = dict(source=key, map=key)
             with patch.object(app, "CONTROL_PREVIEWS") as preview:
                 preview.name = tmp
-                draft = dict(controls=[[asset], []])
+                photo = raw + b"moss"
+                photo_key = app.hashlib.sha256(photo).hexdigest()
+                (Path(tmp) / (photo_key + ".png")).write_bytes(photo)
+                draft = dict(controls=[[asset], []], mossEdit=dict(images=[dict(source=photo_key, role="identity")]))
                 self.request("studio/save", session=dict(active=tab, tabs=[dict(id=tab, mode=1, draft=draft)]))
         self.assertEqual(app.control_file(key).read_bytes(), raw)
         self.assertIn(key, app.control_usage())
+        self.assertEqual(app.control_file(photo_key).read_bytes(), photo)
+        self.assertIn(photo_key, app.control_usage())
 
     def test_stage_and_gallery_share_all_frames(self):
         source = self.series("0001")
         def frames():
             return self.request("studio/frames", tab_id="tab")["frames"]
         self.assertFalse(frames())
-        app.TASK.update(kind="manual", project_id=self.pid, job=dict(tab="tab"))
+        app.JOBS.task.update(kind="manual", project_id=self.pid, job=dict(tab="tab"))
         for path in sorted(source.glob("*.png")):
             app.record_result(path, b"frame")
         ref = dict(series=source.name, file="0001_1.png")
@@ -239,12 +495,12 @@ class WorkspaceTest(unittest.TestCase):
             for clip in (first, second):
                 clip.write_bytes(b"mp4")
                 clip.with_suffix(".json").write_text("{}")
-            app.TASK["clip"] = first.name
+            app.JOBS.task["clip"] = first.name
             app.RESULTS["tab", self.pid] = {"clip": first.name}
             self.request("video/delete", name=first.name)
             self.assertFalse(first.exists())
             self.assertFalse(first.with_suffix(".json").exists())
-            self.assertNotIn("clip", app.TASK)
+            self.assertNotIn("clip", app.JOBS.task)
             self.assertNotIn("clip", app.RESULTS["tab", self.pid])
             self.assertEqual([f["name"] for f in self.request("video/recent")["files"]], [second.name])
             self.assertEqual(self.request("trash/summary")["count"], 0)

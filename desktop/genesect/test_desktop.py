@@ -1,5 +1,6 @@
 """Verify the shell, development assets and close protection without a GPU."""
 import http.client
+import io
 import json
 import tempfile
 import threading
@@ -32,6 +33,21 @@ class DesktopTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_error_categories_and_redacted_diagnostics(self):
+        for error, code in [(ValueError("input"), 400), (OSError("private"), 503), (TypeError("private"), 500)]:
+            with patch.object(host.api, "command", side_effect=error):
+                conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+                try:
+                    conn.request("POST", "/test", b"{}", {"X-Session": host.api.TOKEN})
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, code)
+                    body = json.loads(response.read())
+                    self.assertNotIn("private", body["message"])
+                    if code == 400:
+                        self.assertEqual(body["message"], "input")
+                finally:
+                    conn.close()
+
     def test_release_and_dev(self):
         for dev in (False, True):
             folder = host.HERE if dev else host.HERE / "dist"
@@ -45,6 +61,20 @@ class DesktopTest(unittest.TestCase):
                     self.assertEqual("/__dev" in html, dev and path == "/")
                 self.assertEqual(self.request("/__dev")[0], 200 if dev else 404)
                 self.assertEqual(self.request("/__editor.css")[0], 200 if dev else 404)
+
+    def test_editor_modules_in_dev_and_release(self):
+        names = {path.name for path in (host.HERE / "genesect/editor").glob("*.js")}
+        self.assertEqual({"editor/" + name for name in names}, set(host.api.EDITOR_SCRIPTS))
+        for dev in (False, True):
+            folder = host.HERE if dev else host.HERE / "dist"
+            with patch.multiple(host.api, UI=folder / "genesect", DEV=dev):
+                self.assertIn('<script type="module">', self.request("/workspace")[1])
+                for script in host.api.EDITOR_SCRIPTS:
+                    status, body = self.request("/" + script)
+                    self.assertEqual(status, 200, script)
+                    self.assertIn("export", body)
+                    self.assertNotIn("TOKEN_HERE", body)
+                self.assertEqual(self.request("/editor/../shell.js")[0], 404)
 
     def test_theme_persists_and_notifies_the_native_window(self):
         for theme, asset, name in (("light", "manaphy.svg", "Manaphy"), ("dark", "icon.svg", "Genesect")):
@@ -123,11 +153,47 @@ class DesktopTest(unittest.TestCase):
             self.assertEqual((catalog.checkpoints / name).read_bytes(), checkpoint)
             self.assertFalse(list(host.api.ROOT.rglob("*.part")))
 
+    def test_thumbnail_is_session_scoped_cached_and_separate_from_original(self):
+        api = host.api
+        series = api.new_series("", "").name
+        file = "0001_42.png"
+        path = api.image_directory(series) / (series + "_" + file)
+        api.Image.new("RGB", (1000, 500), "red").save(path)
+
+        def get(url):
+            conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+            try:
+                conn.request("GET", url)
+                response = conn.getresponse()
+                return response.status, response.getheader("Content-Type"), response.read()
+            finally:
+                conn.close()
+
+        url = f"/gallery/{api.TOKEN}/{series}/{file}"
+        thumb = "/thumb" + url
+        self.assertEqual(get(thumb.replace(api.TOKEN, "wrong"))[0], 404)
+        status, mime, body = get(thumb)
+        self.assertEqual((status, mime), (200, "image/webp"))
+        with api.Image.open(io.BytesIO(body)) as preview:
+            self.assertEqual(preview.size, (448, 224))
+        with patch.object(api.Image, "open", side_effect=AssertionError("decoded twice")):
+            self.assertEqual(get(thumb)[2], body)
+        self.assertEqual(get(url)[2], path.read_bytes())
+        api.Image.new("RGB", (200, 200), "blue").save(path)
+        self.assertNotEqual(get(thumb)[2], body)
+        ref = dict(series=series, file=file)
+        api.command("/picture/trash", ref)
+        self.assertEqual(get(thumb)[0], 404)
+        trash = thumb.replace("/gallery/", "/trash/")
+        self.assertEqual(get(trash)[0], 200)
+        api.command("/picture/erase", dict(ref, confirm=file))
+        self.assertEqual(get(trash)[0], 404)
+
     def test_close_when_queued_or_idle(self):
         with patch("builtins.print") as control:
             self.assertEqual(self.request("/desktop/close", "POST")[0], 403)
             control.assert_not_called()
-            with patch.object(host.api, "WAITING", [{}]):
+            with patch.object(host.api.JOBS, "waiting", [{}]):
                 self.request("/desktop/close", "POST", host.api.TOKEN)
                 control.assert_called_with("BACKGROUND", flush=True)
             self.request("/desktop/close", "POST", host.api.TOKEN)
@@ -148,6 +214,7 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(folder, root / "AI_Models/checkpoints")
         self.assertTrue(folder.is_dir())
         self.assertEqual(section["upscale_models"], "upscalers")
+        self.assertEqual(section["loras"], "References")
         self.assertTrue((root / "AI_Models/upscalers").is_dir())
         host.ensure_model_paths(root)
         self.assertEqual(path.read_bytes(), updated)
@@ -156,11 +223,40 @@ class DesktopTest(unittest.TestCase):
         root = host.api.ROOT
         path = root / "Backend/ComfyUI/extra_model_paths.yaml"
         path.parent.mkdir(parents=True)
-        original = b"models:\n  base_path: ../../AI_Models\n  checkpoints: |\n    other\n    checkpoints\n  upscale_models: upscalers\n"
+        original = b"models:\n  base_path: ../../AI_Models\n  checkpoints: |\n    other\n    checkpoints\n  upscale_models: upscalers\n  diffusion_models: checkpoints\n  text_encoders: text_encoders\n  vae: vae\n  loras: |\n    LoRA\n    References\n"
         path.write_bytes(original)
         host.ensure_model_paths(root)
         self.assertEqual(path.read_bytes(), original)
         self.assertTrue((root / "AI_Models/checkpoints").is_dir())
+
+    def test_gpu_profiles_are_opt_in_and_allowlisted(self):
+        default = ("--cache-none", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2")
+        self.assertEqual(host.api.gpu_options(), default)
+        for profile in ("cache", "reserve", "standard"):
+            host.api.command("/layout/preferences", {"changes": {"gpuProfile": profile}})
+            flags = host.api.gpu_options()
+            self.assertEqual(flags[-1], "4" if profile == "reserve" else "2")
+            self.assertEqual("--cache-lru" in flags, profile == "cache")
+            self.assertEqual("--cache-none" in flags, profile != "cache")
+        for value in ("--listen", ["--port", "8888"], 1):
+            with self.assertRaises(ValueError):
+                host.api.command("/layout/preferences", {"changes": {"gpuProfile": value}})
+            with patch.object(host.api, "interface_preferences", return_value={"gpuProfile": value}):
+                self.assertEqual(host.api.gpu_options(), default)
+
+    def test_managed_engine_uses_selected_memory_settings_on_start(self):
+        root = host.api.ROOT
+        (root / "logs").mkdir()
+        with patch.object(host, "ROOT", root), patch.object(host, "ensure_model_paths"), \
+                patch.object(host, "port_open", return_value=False), \
+                patch.dict(host.os.environ, {"GENESECT_EXTERNAL_COMFY": "0"}), \
+                patch.object(host.subprocess, "Popen") as start:
+            for profile in ("standard", "reserve", "cache"):
+                host.api.command("/layout/preferences", {"changes": {"gpuProfile": profile}})
+                host.start_engine()
+                args = start.call_args.args[0]
+                self.assertEqual(tuple(args[args.index("--disable-metadata") + 1:]), host.api.GPU_PROFILES[profile])
+            self.assertEqual(start.call_count, 3)
 
     def test_external_engine_not_started_twice(self):
         with patch.object(host, "ROOT", host.api.ROOT), patch.object(host, "port_open", return_value=True), patch.object(host.subprocess, "Popen") as start:

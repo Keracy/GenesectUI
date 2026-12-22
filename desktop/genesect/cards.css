@@ -227,7 +227,15 @@ body.manualMode #cardDock #castError{display:none}
 #cardDialog #generateCardEnvironment{color:var(--accent);background:var(--tint);padding:3px 8px;min-height:28px}
 #cardPicture:has(.deckThumb:empty)::after{content:"Аватар";position:absolute;color:var(--muted);font-size:14px}
 #cardDialog #cardMode{width:auto;min-width:120px}
+#styleFamily{display:block;margin-top:var(--field-gap)}
+#styleOptions .loraPanel{margin-top:12px}
+#styleOptions .loraEntry strong{flex-basis:100%}
+#cardDialog #styleOptions .loraRefresh{padding:0}
 #cardHint{margin:0}
+#cardHint:empty{display:none}
+#styleFamily optgroup{font:600 12px/1.6 var(--ui);color:var(--muted)}
+#styleFamily optgroup option:enabled:not(:checked,:hover,:focus-visible){color:var(--text)}
+#styleFamily optgroup+optgroup{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 .cardBottom{justify-content:flex-end;flex-wrap:wrap;margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
 #cardDialog #cardDetach,#cardDialog #cardClear{margin-right:auto;background:none;border:0;color:var(--muted)}
 #cardDialog #cardClear{width:100%}

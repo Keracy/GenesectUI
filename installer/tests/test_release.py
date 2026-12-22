@@ -12,6 +12,13 @@ import release_sources as sources
 
 
 class PublishTests(unittest.TestCase):
+    def test_check_files_are_allowed_individually(self):
+        for path in (".editorconfig", ".github/workflows/check.yml", "Check.cmd"):
+            sources.check_path(path)
+        for path in (".github/workflows/other.yml", ".github/token.txt", ".env", "desktop/.env.py"):
+            with self.assertRaises(ValueError):
+                sources.check_path(path)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

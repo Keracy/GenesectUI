@@ -735,6 +735,13 @@ input[type=checkbox]{accent-color:var(--accent)}
   select option:checked{background:var(--tint);color:var(--accent)}
   select option:enabled:is(:hover,:focus-visible){background:var(--hover);color:var(--text);outline:none}
   select option::checkmark{order:1;margin-left:auto;color:var(--accent)}
+  #checkpoint::picker(select){width:anchor-size(width)}
+  #checkpoint option{position:relative;padding-inline-end:30px}
+  #checkpoint option::checkmark{position:absolute;right:9px}
+  .checkpointRow{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0}
+  .checkpointRow>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .checkpointRow>span:last-child{flex:none;color:var(--sub);font-size:13px;white-space:nowrap}
+  #checkpoint option:checked .checkpointRow>span:last-child{color:inherit}
  }
 }
 main input:not([type=checkbox],[type=radio]):enabled:hover,main textarea:enabled:hover{border-color:var(--checkEdge)}
@@ -955,27 +962,38 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 #engineOpen.problem::after{content:"";position:absolute;right:4px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--danger)}
 #engineDialog{
  width:min(600px,94vw);padding:0;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 50px #0004;
- --engine-top:max(3dvh,50dvh - 268px);margin-block:var(--engine-top) auto;max-height:calc(97dvh - var(--engine-top));overflow:hidden
+ --engine-pad:22px;margin-block:max(3dvh,50dvh - 336px) auto;max-height:min(94dvh,50dvh + 314px);overflow:hidden
 }
 #engineDialog[open]{display:flex;flex-direction:column}
-#engineDialog .engineTitle{padding:14px 18px 6px 22px}
-#engineTabs{display:flex;flex:none;gap:4px;padding:0 14px;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid var(--line)}
-#engineTabs [role=tab]{
- position:relative;flex:none;padding:11px 10px 13px;border:0;border-radius:6px 6px 0 0;
- background:none;color:var(--sub);font:500 14px/20px var(--ui);white-space:nowrap;outline-offset:-3px
+#engineDialog .engineTitle{padding:14px var(--engine-pad);border-bottom:1px solid var(--line)}
+#engineDialog .engineBody{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 var(--engine-pad) 10px}
+.engineBody>h3{margin:18px 0 5px;color:var(--muted);font:600 12px/18px var(--ui);letter-spacing:.07em;text-transform:uppercase}
+.engineBody>details{margin:0;padding:0;border:0}
+.engineBody>details+details,.engineBody>#engineTransfer+details{border-top:1px solid var(--line)}
+.engineBody>details>summary{
+ display:grid;grid-template-columns:18px auto minmax(0,1fr) 12px;align-items:center;gap:11px;
+ min-height:48px;margin:0 -8px;padding:10px 8px;list-style:none;color:var(--text);
+ font:600 15px/21px var(--ui);border-radius:8px;outline-offset:-2px
 }
-#engineTabs [role=tab]:hover{background:var(--hover);color:var(--text)}
-#engineTabs [aria-selected=true]{color:var(--accent)}
-#engineTabs [aria-selected=true]::after{content:"";position:absolute;inset:auto 10px 0;border-bottom:2px solid currentColor}
-#engineDialog .engineBody{overflow:auto;overscroll-behavior:contain;padding:18px 22px 22px;scrollbar-width:thin}
-#engineDialog .engineBody [role=tabpanel]>p:first-child{margin-top:0}
+.engineBody>details>summary::-webkit-details-marker{display:none}
+.engineBody>details>summary:hover{background:var(--hover)}
+.engineBody>details>summary svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;color:var(--sub)}
+.engineBody>details>summary::after{content:"";width:7px;height:7px;border:solid var(--sub);border-width:0 1.7px 1.7px 0;transform:rotate(-45deg)}
+.engineBody>details[open]>summary::after{transform:translateY(-2px) rotate(45deg);border-color:var(--accent)}
+.engineBody>details[open]>summary svg{color:var(--accent)}
+.engineBody>details>summary small{font:400 13px/18px var(--ui);color:var(--muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.engineBody>details[open]>summary small{visibility:hidden}
+.engineBody>details>div{padding:2px 0 18px 29px}
+#engineDialog .engineBody>details>div>:first-child,#engineDialog .samplingFields label{margin-top:0}
+#engineDialog #engineTransfer{padding:0 0 12px}
 @media(max-width:550px){
- #engineDialog .engineBody{padding:14px}
- #engineDialog .engineTitle{padding:10px 10px 4px 14px}
- #engineTabs{padding:0 6px;gap:0}
- #engineTabs [role=tab]{padding-inline:8px;font-size:13px}
+ #engineDialog{--engine-pad:14px}
+ .engineBody>details>div{padding-left:0}
+ .engineBody>details>summary{gap:8px;font-size:14px}
 }
-.samplingFields{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);column-gap:14px}
+.samplingFields{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
+#engineDialog #modelShift{margin-top:6px;min-height:40px}
+@media(min-width:541px){.samplingFields:has(#shiftRow:not([hidden])){grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 86px}}
 @media(max-width:540px){.samplingFields{grid-template-columns:minmax(0,1fr)}}
 #engineDialog .engineTitle,#engineDialog .engineActions{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #engineDialog h2{font-size:18px}
@@ -993,8 +1011,8 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 #engineDialog .openaiKeyRow button{height:36px;font-size:13px;padding:0 12px}
 #engineDialog #openaiForget{color:var(--danger)}
 @media(max-width:500px){#engineDialog #openaiKey{flex-basis:100%}}
-#engineDialog .engineActions{padding-top:16px;border-top:1px solid var(--line);margin-top:20px}
-#engineNote,#engineSaveNote{color:var(--sub);margin:10px 0 0;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+#engineDialog .engineActions{padding:12px var(--engine-pad);border-top:1px solid var(--line)}
+#engineNote,#engineSaveNote{color:var(--sub);margin:4px 0 0;font-size:13px;line-height:18px;overflow-wrap:anywhere}
 #engineSaveNote{margin:0;font-size:12px}
 #engineDialog .problem{color:var(--danger)}
 #mobileShare p{color:var(--sub);margin:10px 0 0;line-height:1.55}

@@ -13,12 +13,32 @@ from urllib.error import HTTPError, URLError
 
 from PIL import Image, ImageOps
 
+from genesect_profiles import PROFILES, PROMPTS
+
 
 LOCK = threading.Lock()
 NETWORK = threading.BoundedSemaphore(4)
 KINDS = ("characters", "artists", "environments")
+
+SDXL_PROFILES = PROFILES["sdxl"]["prompts"]
+STYLE_GROUPS = {
+    "Семейство SDXL": {
+        "sdxl_all": "SDXL — все модели",
+        "legacy": "Только Illustrious / NoobAI",
+        "pony": "Только Pony",
+    },
+    "Другие семейства": {key: label for key, label in PROMPTS.items() if key not in SDXL_PROFILES},
+}
+STYLE_PROFILES = {key: [key] for group in STYLE_GROUPS.values() for key in group}
+STYLE_PROFILES["sdxl_all"] = SDXL_PROFILES
 FACETS = {"characters": ("copyright", "hair_color", "hair_length", "eye_color", "gender"),
           "artists": ("category", "score")}
+
+
+def style_architecture(family):
+    if family == "sdxl_all":
+        return "sdxl"
+    return next((name for name, spec in PROFILES.items() if family in spec["prompts"]), "unknown")
 
 
 def field(data, key, limit):
@@ -34,7 +54,46 @@ def key(value, length):
     return value
 
 
-def normalize(raw):
+LORA_MAX_WEIGHT = 10
+
+
+def lora_fields(entries, *, shared=False):
+    if not isinstance(entries, list) or len(entries) > 8:
+        raise ValueError("В одном списке можно выбрать до 8 LoRA.")
+    result, seen = [], set()
+    for entry in entries:
+        name = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not name.strip() or len(name) > 512 or not name.isprintable():
+            raise ValueError("Проверьте название LoRA.")
+        if name in seen:
+            raise ValueError(f"LoRA {name} уже выбрана.")
+        seen.add(name)
+        weight = entry.get("weight", 1)
+        trigger = entry.get("trigger", "")
+        if type(weight) not in (str, int, float) or not isinstance(trigger, str):
+            raise ValueError("Проверьте вес и слова активации LoRA.")
+        item = dict(id=name, weight=weight)
+        if trigger:
+            item["trigger"] = trigger
+        if shared and "chance" in entry:
+            if type(entry["chance"]) not in (str, int, float):
+                raise ValueError(f"Проверьте шанс LoRA {name}.")
+            item["chance"] = entry["chance"]
+        result.append(item)
+    return result
+
+
+def lora_weight(entry):
+    try:
+        weight = float(str(entry["weight"]).strip().replace(",", "."))
+    except ValueError:
+        weight = -1
+    if not 0 <= weight <= LORA_MAX_WEIGHT:
+        raise ValueError(f"Укажите вес LoRA {entry['id']} от 0 до {LORA_MAX_WEIGHT}.")
+    return weight
+
+
+def normalize(raw, kind=None):
     if not isinstance(raw, dict):
         raise ValueError("Проверьте данные карточки.")
     name = field(raw, "name", 16000)
@@ -42,12 +101,27 @@ def normalize(raw):
     full = field(raw, "full", 16000) or base
     if not name or not base.strip(", \n\t") or not full.strip(", \n\t"):
         raise ValueError("Укажите имя и промпт карточки.")
-    return dict(id=key(raw["id"], 24) if raw.get("id") else "",
+    card = dict(id=key(raw["id"], 24) if raw.get("id") else "",
                 revision=key(raw["revision"], 24) if raw.get("revision") else "",
                 name=name, base=base, full=full,
                 avatar=key(raw["avatar"], 64) if raw.get("avatar") else "",
                 source=field(raw, "source", 250), enabled=raw.get("enabled") is not False,
                 mode="base" if raw.get("mode") == "base" else "full")
+    if kind == "artists":
+        family = field(raw, "family", 64)
+        if family == "sdxl":  # Previous generic-only binding.
+            family = "sdxl_all"
+        if family:
+            if family not in STYLE_PROFILES:
+                raise ValueError("Выберите семейство моделей для стиля.")
+            card["family"] = family
+        entries = lora_fields(raw.get("loras", []))
+        for entry in entries:
+            lora_weight(entry)
+            field(entry, "trigger", 16000)
+        if entries:
+            card["loras"] = entries
+    return card
 
 
 def snapshot(data):
@@ -56,7 +130,7 @@ def snapshot(data):
         items = data.get(kind + "_cards", [])
         if not isinstance(items, list):
             raise ValueError("Проверьте список карточек.")
-        result[kind + "_cards"] = [normalize(item) for item in items]
+        result[kind + "_cards"] = [normalize(item, kind) for item in items]
     return result
 
 
@@ -179,7 +253,7 @@ def library(root, action, data, write, *, prefix, ui):
                 try:
                     if path.is_symlink():
                         continue
-                    card = normalize(json.loads(path.read_text(encoding="utf-8")))
+                    card = normalize(json.loads(path.read_text(encoding="utf-8")), kind)
                     if card["id"] and path.stem == prefix + card["id"]:
                         items.append(card)
                 except (ValueError, OSError):
@@ -190,7 +264,7 @@ def library(root, action, data, write, *, prefix, ui):
             return dict(items=items)
         if action != "/cards/save":
             raise ValueError("Неизвестная команда карточек.")
-        card = normalize(data.get("card"))
+        card = normalize(data.get("card"), kind)
         uid = card["id"] or secrets.token_hex(12)
         path = directory / (prefix + uid + ".json")
         if card["id"]:

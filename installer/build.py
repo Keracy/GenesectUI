@@ -32,8 +32,18 @@ def tree(folder):
 def application():
     yield from ['Genesect.exe', 'comfy_backend.py', 'control_worker.py', 'tagger_worker.py',
                 'video_backend.py', 'desktop/host.py']
-    for path in tree('desktop/dist'):
-        if (path in ('desktop/dist/ReleaseSignature.exe', 'desktop/dist/update.json', 'desktop/dist/genesect/styles.json')
+    dist = ROOT / 'desktop/dist'
+    manifest = json.loads((dist / 'build-manifest.json').read_text(encoding='utf-8'))
+    if not isinstance(manifest, dict) or not {'genesect_server.py', 'genesect/index.html', 'update.json'} <= manifest.keys():
+        raise ValueError('Пересоберите ресурсы приложения.')
+    for name, digest in manifest.items():
+        path = 'desktop/dist/' + name
+        file = dist / name
+        if not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*[.][A-Za-z0-9]+', name) or file.resolve() != dist.resolve() / name:
+            raise ValueError('Недопустимый путь ресурса.')
+        if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            raise ValueError('Ресурс изменён после сборки: ' + name)
+        if (path in ('desktop/dist/ReleaseSignature.exe', 'desktop/dist/update.json', 'desktop/dist/genesect/styles.json', 'desktop/dist/catalog.json')
                 or re.fullmatch(r'desktop/dist/genesect/styles/[a-z0-9-]+\.webp', path)
                 or path.startswith('desktop/dist/genesect_') and path.endswith('.py')
                 or path.startswith('desktop/dist/genesect/') and path.endswith(('.html','.js','.css','.svg'))):
@@ -76,7 +86,7 @@ def payload():
         for name in ('rocm_sdk', 'rocm-7.2.1.dist-info'):
             for path in tree(SITE + '/' + name):
                 z.write(ROOT / path, 'amd/' + path)
-        z.writestr('app/Backend/ComfyUI/extra_model_paths.yaml', 'genesect:\n  base_path: ../../AI_Models\n  checkpoints: checkpoints\n  upscale_models: upscalers\n  loras: LoRA\n')
+        z.writestr('app/Backend/ComfyUI/extra_model_paths.yaml', 'genesect:\n  base_path: ../../AI_Models\n  checkpoints: checkpoints\n  diffusion_models: checkpoints\n  text_encoders: text_encoders\n  vae: vae\n  upscale_models: upscalers\n  loras: LoRA\n')
         z.writestr('app/ComfyUI-Backend.cmd', '@echo off\r\ncd /d "%~dp0Backend" || exit /b 1\r\n'
                    'python_embeded\\python.exe -s ComfyUI\\main.py --windows-standalone-build '
                    '--disable-auto-launch --listen 127.0.0.1 --port 8188 --offline --disable-metadata '
