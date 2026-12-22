@@ -1,0 +1,1537 @@
+<!doctype html>
+<html lang="ru" data-theme="THEME_HERE"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesect</title>
+<style id="liveCss">EDITOR_CSS</style>
+<main>
+<header id="topBar">
+<div class="brand"><svg id="mark" aria-hidden="true" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.25"><rect x="3" y="7" width="19" height="22" rx="4" transform="rotate(-12 12 18)"/><rect x="10" y="3" width="19" height="23" rx="4" fill="var(--bar)"/></g><g fill="currentColor"><circle cx="15" cy="9" r="1.8"/><circle cx="24" cy="20" r="1.8"/><circle cx="19.5" cy="14.5" r="1.8"/></g></svg><span>Genesect</span></div>
+<div id="modeTabs" focusgroup="tablist nomemory" role="tablist" aria-label="Режим генерации">
+<button id="randomTab" type="button" role="tab" aria-selected="true" focusgroupstart><svg class="glyph g-shuffle" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q3 0 5-4m4-5q2-3 4-3h3m-3-3 3 3-3 3"/></svg>Рандомайзер</button>
+<button id="manualTab" type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="glyph g-single" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1ZM3 17l6-6 4 4 3-3 5 5M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>Обычная генерация</button>
+<button id="labTab" type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M8 13h8"/></svg>Тест LoRA</button>
+<button type="button" id="videoTab" role="tab" aria-selected="false" tabindex="-1"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4Z"/></svg>Видео</button>
+</div>
+<nav class="headNav" aria-label="Инструменты">
+<a id="taskJump" href="#task"><svg class="glyph g-activity" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span id="jumpLabel">Задача</span></a>
+<button id="galleryOpen" type="button" aria-haspopup="dialog"><svg class="glyph g-grid" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Галерея</button>
+<button type="button" id="engineOpen" title="Настройки" aria-label="Настройки" aria-haspopup="dialog" aria-controls="engineDialog"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><g transform="translate(12 12)"><path d="M-2-10.5h4l.6 2.4 1.4.6 2.2-1.3 2.6 2.6L7.5-4l.6 1.4 2.4.6v4l-2.4.6L7.5 4l1.3 2.2-2.6 2.6L4 7.5l-1.4.6L2 10.5h-4l-.6-2.4-1.4-.6-2.2 1.3-2.6-2.6L-7.5 4l-.6-1.4-2.4-.6v-4l2.4-.6.6-1.4-1.3-2.2 2.6-2.6L-4-7.5l1.4-.6Z"/><circle r="3.3"/></g></svg><span>Настройки</span></button>
+<a class="jump" href="#railScroll" aria-label="К параметрам генерации" title="К параметрам генерации"><svg class="glyph g-sliders" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h6m4 0h8M7 4h4v4H7zM14 10h4v4h-4zM9 16h4v4H9z"/></svg></a>
+<button type="button" id="themeSwitch" aria-label="Сменить тему"><svg class="glyph g-moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg><svg class="glyph g-sun" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg></button>
+</nav></header>
+<p id="themeNote" role="status" hidden></p>
+<div id="workspace">
+<section id="projectBar">
+<div class="projectTools">
+<b><svg class="glyph g-folder" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 19V5q0-1 1-1h6l2 3h8q1 0 1 1v11q0 1-1 1H4q-1 0-1-1Z"/></svg>Проект</b>
+<label><span class="srOnly">Название проекта</span><input id="projectName" maxlength="100" placeholder="Название проекта" autocomplete="off"></label>
+<button id="saveProject" class="primary" type="button"><svg class="glyph g-save" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h12l5 5v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 3v6h8V3M7 21v-8h10v8"/></svg><span>Сохранить</span></button>
+<button id="copyProject" type="button">Сохранить как…</button>
+<button id="newProject" type="button"><svg class="glyph g-plus" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>Новый</button>
+<button id="deleteProject" class="danger" type="button" aria-label="Удалить проект" title="Удалить проект" aria-haspopup="dialog" disabled><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg></button>
+</div><p id="projectStatus" role="status"></p></section>
+<div id="videoPanel" role="tabpanel" aria-labelledby="videoTab" hidden>
+<form id="videoForm">
+<section id="videoText">
+<div class="between"><h1>Генерация видео</h1>
+<div id="vidModes" class="row"><button type="button" id="vidText" aria-pressed="true">Из текста</button><button type="button" id="vidImage" aria-pressed="false">Из картинки</button></div></div>
+<div id="vidInput" hidden>
+<div id="vidDrop">
+<canvas id="vidCanvas" width="768" height="512" hidden aria-label="Область первого кадра"></canvas>
+<div><strong id="vidSourceName">Первый кадр</strong>
+<p id="vidCrop">Перетащите картинку сюда или вставьте из буфера обмена.</p>
+<div class="row"><button type="button" id="vidBrowse" aria-describedby="vidCrop vidError">Выбрать файл</button><button type="button" id="vidGallery">Из галереи</button><button type="button" id="vidClear" hidden>Убрать</button></div>
+<input id="vidFile" type="file" accept="image/png,image/jpeg,image/webp" hidden></div></div>
+<label id="vidStrengthLabel">Сила первого кадра <output id="vidPercent">90%</output><input id="vidStrength" type="range" min="0" max="1" step=".05" value=".9"></label>
+</div>
+<div class="between vidTitle"><label for="vidPrompt">Промпт</label><button type="button" class="link" id="vidExample">Вставить пример</button></div>
+<textarea id="vidPrompt" rows="5" required maxlength="16000" placeholder="Опишите сцену, движение объекта и камеры на английском. Например, The camera slowly moves closer as the fox turns its head."></textarea>
+<p>Для случайного выбора на каждом запуске используйте <code>{slow zoom|static shot}</code>.</p>
+<div id="vidNegativePanel" hidden>
+<div class="between vidTitle"><label for="vidNegative">Негативный промпт</label>
+<div class="row"><button type="button" class="link" id="vidNegativeDefault">Шаблон Wan</button>
+<button type="button" class="link" id="vidNegativeClear">Очистить</button></div></div>
+<textarea id="vidNegative" rows="4" maxlength="16000" spellcheck="false" disabled aria-describedby="vidNegativeHint" placeholder="Например, oversaturated colors, flicker, distorted face">WAN5_NEGATIVE_HERE</textarea>
+<p id="vidNegativeHint">Шаблон ComfyUI на китайском. Можно заменить своим текстом или оставить поле пустым.</p>
+</div>
+</section>
+<section id="vidLoras">
+<h2>LoRA для видео <small id="vidLoraCount"></small></h2>
+<div class="loraTools">
+<select id="vidLoraFile" aria-label="Доступные LoRA для видео" disabled><option value="">Загрузка…</option></select>
+<button type="button" class="loraRefresh" id="vidLoraRefresh" aria-label="Обновить список LoRA для видео" title="Обновить список LoRA для видео"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+</div>
+<p id="vidLoraHint"></p>
+<div id="vidLoraList"></div>
+<template id="vidLoraRow">
+ <div class="vidLoraRow">
+  <span class="vidLoraName"></span>
+  <button type="button" class="vidLoraRemove" title="Убрать из генерации">×</button>
+  <div class="vidLoraParams">
+   <label>Этап<select class="vidLoraStage"><option value="high">H · High</option><option value="low">L · Low</option><option value="both">H + L</option></select></label>
+   <label>Сила<input type="number" class="vidLoraWeight" required min="0" max="LORA_MAX_HERE" step="0.01" value="1"></label>
+  </div>
+ </div>
+</template>
+</section>
+</form>
+<section id="vidResults" hidden>
+<div class="between"><h2>Видеотека</h2><select id="vidRecent" aria-label="Недавние ролики"></select></div>
+<video id="vidPlayer" controls loop playsinline preload="metadata" aria-label="Готовое видео"></video>
+<div class="between"><p id="vidMeta"></p><div class="row">
+<button type="button" id="vidRestore">Вернуть настройки</button><a id="vidDownload" download>Скачать MP4</a>
+<button type="button" id="vidDelete" class="danger" title="Удалить видео навсегда">Удалить</button></div></div>
+<details><summary>Промпт ролика</summary><p id="vidDescription"></p></details>
+</section>
+</div>
+<div id="randomPanel" role="tabpanel" aria-labelledby="randomTab">
+<section class="editor" id="mainEdit">
+<div class="editorHead">
+<h1><label for="template" style="font:inherit"><svg class="glyph g-prompt" aria-hidden="true" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Базовый промпт</label></h1>
+<div class="tools"></div></div>
+<textarea id="template" name="template" spellcheck="false" maxlength="16000" aria-describedby="templateHint syntax" placeholder="Общий промпт для всех кадров рандомайзера"></textarea>
+<div class="meta"><span id="templateHint">Для всех сцен · из каждой группы {… | …} выбирается один вариант</span><span class="stats" id="templateStats"></span></div>
+<p id="syntax" role="status"></p></section>
+<section id="randomPicks" aria-label="Карточки для рандомайзера">
+ <div class="randomPickHead"><h2>Для генерации</h2></div>
+ <div id="randomGroups"></div>
+ <span id="randomNotice" class="srOnly" role="status"></span>
+</section>
+<section class="editor" id="negativeEdit">
+<div class="editorHead">
+<h2><label for="negative" style="font:inherit"><svg class="glyph g-minus" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12h8"/></svg>Общий негативный промпт</label></h2>
+<div class="tools"></div></div>
+<textarea id="negative" name="negative" spellcheck="false" aria-describedby="negativeHint negError" placeholder="Например, blurry, watermark, extra fingers"></textarea>
+<div class="meta"><span id="negativeHint">Можно оставить пустым. Учитывается, если модель поддерживает негативный промпт.</span><span class="stats" id="negativeStats"></span></div><p id="negError" role="status"></p>
+</section>
+</div>
+<div id="manualPanel" role="tabpanel" aria-labelledby="manualTab" hidden>
+<form id="plainForm" aria-label="Обычная генерация" method="post" class="simplePrompt">
+<section id="plainText">
+<div class="plainViewBar">
+ <div id="plainView" role="group" aria-label="Вид промпта">
+  <button type="button" id="plainSimple" aria-pressed="true" data-glyph="text">Простой</button>
+  <button type="button" id="plainBuilder" aria-pressed="false" data-glyph="blocks">Конструктор</button>
+ </div>
+ <button id="plainReset" type="button" data-glyph="erase" title="Очистить промпты, LoRA первого прохода и ControlNet. Параметры справа сохранятся." aria-label="Очистить форму"><span>Очистить</span></button>
+</div>
+<div id="plainRef" class="gap" hidden><img id="plainThumb" alt="Исходный кадр"><div><b id="plainSource"></b><p id="plainWarning" role="status"></p></div></div>
+<label for="plainBase" class="gap">Стиль</label>
+<textarea id="plainBase" class="plainPart" rows="2" maxlength="16000" spellcheck="false" placeholder="Техника, палитра, линии, фактура или художник"></textarea>
+<label for="plainCharacter" class="gap">Персонаж</label>
+<textarea id="plainCharacter" class="plainPart" rows="3" maxlength="16000" spellcheck="false" placeholder="Выберите персонажа в нижней панели или введите теги"></textarea>
+<label for="plainScene" class="gap">Сцена</label>
+<textarea id="plainScene" class="plainPart" rows="3" maxlength="16000" spellcheck="false" placeholder="Выберите сцену в нижней панели или введите теги"></textarea>
+<label for="plainEnvironment" class="gap">Окружение</label>
+<textarea id="plainEnvironment" class="plainPart" rows="3" maxlength="16000" spellcheck="false" placeholder="Введите теги окружения или сгенерируйте их"></textarea>
+<label for="plainPrompt" class="gap">Итоговый промпт</label>
+<textarea id="plainPrompt" name="prompt" maxlength="16000" spellcheck="false" placeholder="Собирается из стиля, персонажа, сцены и окружения"></textarea>
+<label for="plainNeg" class="gap">Негативный промпт</label>
+<textarea id="plainNeg" name="negative" maxlength="16000" spellcheck="false" placeholder="Например, blurry, watermark, extra fingers"></textarea>
+<fieldset id="plainLoras"><legend class="srOnly">LoRA первого прохода</legend>
+<details class="loraPanel"><summary>LoRA<span></span></summary>
+</details></fieldset>
+</section>
+<section id="plainControl" class="folded">
+<div class="between"><h2>ControlNet <small id="cnSummary"></small></h2>
+<label class="checkLine"><input type="checkbox" id="cnEnabled">Применять</label></div>
+<div class="between">
+<label class="checkLine"><input type="checkbox" id="cnAuto" checked>Подбирать размер по первому референсу</label>
+<button type="button" class="link" id="cnRefresh">Обновить модели</button></div>
+<p id="cnStatus" role="status"></p>
+<div class="libTools libBar">
+<button type="button" class="fromLibrary">Из библиотеки</button>
+<button type="button" class="saveSet link">Сохранить набор</button>
+</div>
+<div id="cnList"></div>
+<button type="button" id="cnAdd" class="gap">+ Добавить ControlNet</button>
+<template id="cnTemplate">
+<details class="cnCard" open>
+<summary><b></b><small></small></summary>
+<div class="cnBody">
+<div class="row"><label>Режим<select class="cnKind"><option value="openpose">OpenPose · поза</option><option value="depth">Depth · глубина</option></select></label>
+<label>Препроцессор<select class="cnProcessor"><option value="auto">DWPose</option><option value="sdpose">SDPose Wholebody</option><option value="ready">Готовая карта</option></select></label></div>
+<label class="gap">Модель ComfyUI<select class="cnModel"></select></label>
+<div class="cnPair">
+<button type="button" class="cnSource"><span>Референс</span><img hidden alt="Референс"><small>Перетащите сюда или нажмите Ctrl+V</small></button>
+<button type="button" class="cnMap" disabled><span>Карта</span><img hidden alt="Карта ControlNet"><small>После обработки</small></button>
+</div>
+<input class="cnFile" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+<div class="row cnActions"><button type="button" class="cnUpload">Загрузить</button>
+<button type="button" class="cnPaste">Вставить</button>
+<button type="button" class="cnReuse">Взять первое фото</button>
+<button type="button" class="cnRun" disabled>Обработать</button>
+<button type="button" class="cnManual" aria-haspopup="dialog" aria-controls="poseMaker">Разметить вручную</button>
+<button type="button" class="cnFit link" disabled>Подогнать размер</button>
+<button type="button" class="cnClear link" disabled>Убрать фото</button></div>
+<p class="cnNote" role="status"></p>
+<div class="cnSliders"></div>
+<div class="row cnStages">
+<label class="checkLine"><input type="checkbox" class="cnFirst" checked>Первый проход</label>
+<label class="checkLine"><input type="checkbox" class="cnHires">Upscale</label>
+<label class="checkLine"><input type="checkbox" class="cnOn" checked>Включено</label>
+<button type="button" class="link danger cnDelete">Удалить блок</button></div>
+<p class="cnHint" hidden>Для Upscale с низким Denoise установите конец на 100%, чтобы карта действовала на последних шагах.</p>
+</div></details>
+</template>
+</section>
+<section id="plainParams">
+<h2>Параметры кадра</h2>
+<div class="row gap">
+<div id="plainFormats" class="frameFormats" role="group" aria-label="Выбрать разрешение кадра"></div>
+<label for="plainW">Ширина<input id="plainW" name="w" type="number" value="1216" min="1" step="1" required aria-describedby="plainDims"></label>
+<label for="plainH">Высота<input id="plainH" name="h" type="number" value="1024" min="1" step="1" required aria-describedby="plainDims"></label>
+<label for="plainSteps">Шаги<input id="plainSteps" name="steps" type="number" value="28" min="1" max="100" placeholder="Авто"></label>
+<label for="plainGuidance">Guidance<input id="plainGuidance" name="guidance" type="number" value="5" min="0" max="20" step="any" placeholder="Авто"></label>
+</div>
+<p id="plainDims" role="status"></p>
+<label class="gap" for="plainSeed">Seed<input id="plainSeed" name="seed" type="number" step="1" min="0" max="4294967295" placeholder="Случайный"></label>
+<div id="plainModeBox"><h3>Обработка кадра</h3>
+<label for="plainMode">Обработка и результат</label>
+<select id="plainMode" name="mode">
+<option value="base">Без обработки</option>
+<option value="hires">Встроенный Upscale</option>
+<option value="upscale">Генерация + отдельный Upscale</option>
+</select>
+<fieldset id="plainHigh" hidden disabled><legend class="srOnly">Параметры увеличения</legend>
+<div class="row gap">
+<label for="plainScale">Масштаб<input id="plainScale" name="scale" type="number" min="1.01" max="4" step="any" value="1.5" required></label>
+<label for="plainDenoise">Denoise<input id="plainDenoise" name="denoise" type="number" min="0" max="1" step="any" value="0.32" required></label>
+<label for="plainRefine">Шаги Upscale<input id="plainRefine" name="refine" type="number" min="1" max="100" placeholder="15"></label>
+</div>
+<label for="plainUpscaler" class="gap">Апскейлер<input id="plainUpscaler" name="upscaler" list="available" placeholder="По умолчанию"></label>
+<div id="plainExtra" hidden>
+<label class="checkLine"><input id="plainReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
+<p>Первый проход создаётся заново по seed. Затем кадр увеличивается с дополнительными LoRA. Исходный файл останется без изменений.</p>
+<fieldset id="plainHiresLoras" class="hiresAdapters"><legend class="srOnly">LoRA отдельного Upscale</legend>
+<details class="loraPanel"><summary>LoRA для Upscale<span></span></summary></details></fieldset>
+<details id="overrideBox"><summary>Отдельный промпт Upscale</summary>
+<label for="plainOverride">Полностью заменяет промпт Upscale, включая слова активации</label>
+<textarea name="refine_prompt" id="plainOverride" placeholder="Как в первом проходе плюс слова активации Upscale" maxlength="16000"></textarea>
+</details>
+</div></fieldset></div>
+</section></form>
+</div>
+<div id="labPanel" role="tabpanel" aria-labelledby="labTab" hidden>
+<form id="labForm" method="post">
+<section id="labText">
+<div class="between"><h2>Тест LoRA</h2><button id="labImport" type="button" class="link">Из обычной генерации</button></div>
+<div id="labStage">
+<label class="labCheck"><input id="labOnly" type="checkbox">Только Upscale</label>
+<button type="button" class="link" id="labPick" aria-haspopup="dialog">Выбрать исходник из галереи</button>
+</div>
+<div id="labRef" hidden><img id="labThumb" alt="Исходный кадр"><span id="labSource"></span></div>
+<label for="labPrompt" class="gap"><span id="labPromptTitle">Общий промпт</span></label>
+<textarea id="labPrompt" name="prompt" required maxlength="16000" spellcheck="false"></textarea>
+<label for="labNeg" class="gap">Негативный промпт</label>
+<textarea id="labNeg" name="negative" maxlength="16000" spellcheck="false" placeholder="Например, blurry, watermark, extra fingers"></textarea>
+<div class="row gap">
+<label for="labSeed">Общий Seed<input id="labSeed" name="seed" type="number" step="1" min="0" max="4294967295" placeholder="Один случайный на весь тест"></label>
+<button type="button" id="labRoll">Новый Seed</button>
+</div>
+<p id="labNotice" role="status"></p>
+</section>
+<section id="labOptions">
+<div class="between"><h2><span id="labVariantsTitle">Варианты LoRA</span></h2><button type="button" id="labAdd">+ Вариант</button></div>
+<label class="labCheck"><input id="labReference" type="checkbox" checked><span id="labReferenceText">Добавить контрольный кадр без LoRA первого прохода</span></label>
+<p>Укажите несколько весов через пробел, например <code>0.4 0.7 1</code>. Остальные LoRA в этом варианте сохранят свой вес.</p>
+<div id="labRows"></div>
+</section>
+<section id="labOutput" hidden>
+<div class="between"><h2>Сравнение</h2><button id="labFull" type="button">На весь экран</button></div>
+<p id="labCaption"></p>
+<div class="labGrid" id="labGrid"></div>
+</section>
+<section id="labControl" class="folded">
+<div class="between"><h2>ControlNet <small id="labCnSummary"></small></h2>
+<label class="checkLine"><input type="checkbox" id="labCnEnabled">Применять</label></div>
+<div class="between">
+<label class="checkLine"><input type="checkbox" id="labCnAuto" checked>Подбирать размер по первому референсу</label>
+<button type="button" class="link" id="labCnRefresh">Обновить модели</button></div>
+<p id="labCnStatus" role="status"></p>
+<div class="libTools libBar">
+<button type="button" class="fromLibrary">Из библиотеки</button>
+<button type="button" class="saveSet link">Сохранить набор</button>
+</div>
+<div id="labCnList"></div>
+<button type="button" id="labCnAdd" class="gap">+ Добавить ControlNet</button>
+<p id="labCnHelp" hidden>Применяются только карты с отметкой Upscale.</p><p>Карты одинаковы для всех вариантов теста. При другом формате кадра края карты могут обрезаться.</p>
+</section>
+<section id="labParams">
+<h2>Параметры кадра</h2>
+
+<div class="row gap">
+<label for="labW">Ширина<input id="labW" name="w" type="number" value="1024" min="1" step="1" required aria-describedby="labDims"></label>
+<label for="labH">Высота<input id="labH" name="h" type="number" value="1024" min="1" step="1" required aria-describedby="labDims"></label>
+<label for="labSteps">Шаги<input id="labSteps" name="steps" type="number" min="1" max="100" placeholder="Авто"></label>
+<label for="labGuidance">Guidance<input id="labGuidance" name="guidance" type="number" min="0" max="20" step="any" placeholder="Авто"></label>
+</div>
+<p id="labDims" role="status"></p>
+<div id="labModeBox"><h3>Обработка кадра</h3>
+<label for="labMode">Обработка и результат</label>
+<select id="labMode" name="mode">
+<option value="base">Без обработки</option>
+<option value="hires">Встроенный Upscale</option>
+<option value="upscale">Генерация + отдельный Upscale</option>
+</select>
+<fieldset id="labHigh" hidden disabled><legend class="srOnly">Параметры увеличения</legend>
+<div class="row gap">
+<label for="labScale">Масштаб<input id="labScale" name="scale" type="number" min="1.01" max="4" step="any" value="1.5" required></label>
+<label for="labDenoise">Denoise<input id="labDenoise" name="denoise" type="number" min="0" max="1" step="any" value="0.32" required></label>
+<label for="labRefine">Шаги Upscale<input id="labRefine" name="refine" type="number" min="1" max="100" placeholder="15"></label>
+</div>
+<label for="labUpscaler" class="gap">Апскейлер<input id="labUpscaler" name="upscaler" list="available" placeholder="По умолчанию"></label>
+<div id="labExtra" hidden>
+<p>Эти настройки Upscale применяются ко всем вариантам, включая контрольный кадр.</p>
+<label class="checkLine"><input id="labReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
+<fieldset id="labHiresLoras" class="hiresAdapters"><legend class="srOnly">Общие LoRA для Upscale</legend>
+<details class="loraPanel"><summary>LoRA для Upscale<span></span></summary></details></fieldset>
+<details id="labOverrideBox"><summary>Отдельный промпт Upscale</summary>
+<label for="labOverride">Полностью заменяет промпт Upscale, включая слова активации</label>
+<textarea name="refine_prompt" id="labOverride" placeholder="Как в первом проходе плюс слова активации Upscale" maxlength="16000"></textarea>
+</details></div>
+</fieldset></div>
+
+</section>
+</form>
+</div>
+</div>
+<aside id="settings" aria-label="Управление генерацией">
+<div id="railDock">
+<div id="launchBlock">
+<h2>Запуск</h2>
+<div id="vidLaunch" hidden>
+<div class="between"><label for="vidProfile">Модель видео</label><button type="button" class="link" id="vidRefresh">Обновить</button></div>
+<select id="vidProfile" form="videoForm" name="profile" aria-describedby="vidReady vidSummary">VIDEO_PROFILES_HERE</select>
+<p id="vidReady" role="status"></p>
+<div class="vidPair">
+<label>Разрешение<select id="vidSize"><option value="768x512">768 × 512</option><option value="512x768">512 × 768</option><option value="768x448">768 × 448</option><option value="448x768">448 × 768</option><option value="512x512">512 × 512</option><option value="640x384">640 × 384</option><option value="384x640">384 × 640</option><option value="960x544">960 × 544</option><option value="544x960">544 × 960</option><option value="1280x704">1280 × 704</option><option value="704x1280">704 × 1280</option></select></label>
+<label>Seed<input id="vidSeed" type="number" form="videoForm" placeholder="Случайный" min="0" max="4294967295" step="1"></label>
+<label>Кадры<input id="vidFrames" type="number" form="videoForm" required min="9" max="161" step="8" value="97"></label>
+<label>FPS<input id="vidFps" type="number" form="videoForm" required min="8" max="60" step="1" value="24"></label>
+</div>
+<div id="vidCfgPanel" hidden>
+<label id="vidStepsLabel" hidden>Шаги UniPC<input id="vidSteps" type="number" form="videoForm" min="1" max="100" step="1" value="PRO_STEPS_HERE" required disabled></label>
+<label>CFG<input id="vidCfg" type="number" form="videoForm" min="1" max="100" step="0.1" value="WAN5_CFG_HERE" required disabled aria-describedby="vidCfgHint"></label>
+<p id="vidCfgHint"></p>
+</div>
+<p id="vidSummary"></p>
+<button class="primary" type="submit" form="videoForm" id="vidStart" disabled>Сгенерировать видео</button>
+<p role="alert" class="problem" id="vidError"></p>
+<button type="button" class="link" id="vidFolder">Открыть папку видео ↗</button>
+</div>
+<div id="labLaunch" hidden>
+<button type="submit" form="labForm" class="primary" id="labStart">Запустить тест</button>
+<p id="labSummary"></p>
+<p role="alert" id="labError"></p>
+<button type="button" id="labJump" class="link" hidden>К сравнению</button>
+</div>
+<div id="err" role="alert"></div>
+<div class="row gap" id="launch"><button id="test" title="Запустить только первый кадр">Первый кадр</button><button class="primary" id="start">Запустить 100</button></div>
+<p id="note"></p>
+<div id="plainLaunch">
+<div id="plainAmount">
+<label for="plainCount">Количество кадров<input type="number" id="plainCount" name="count" form="plainForm" required min="1" max="1000" step="1" value="1" aria-describedby="plainCountHint"></label>
+<div id="plainQuick" role="group" aria-label="Быстрый выбор количества кадров"></div>
+<p id="plainCountHint"></p>
+</div>
+<button type="submit" form="plainForm" class="primary" id="plainStart">Сгенерировать кадр</button>
+<p role="status" id="plainStatus"></p><p role="alert" id="plainError"></p>
+</div>
+</div>
+<section id="task" tabindex="-1" aria-labelledby="taskTitle">
+<div class="between"><h2 id="taskTitle"><svg class="glyph g-activity" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>Текущая задача</h2><span class="pill" role="status" id="status">Нет активных задач</span></div>
+<p id="taskIdle">Прогресс генерации и Upscale появится здесь</p>
+<div id="taskBody" hidden>
+<div id="taskSummary">
+<span id="taskIcon" aria-hidden="true"><svg class="glyph g-stack" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4"/></svg></span>
+<div><b id="taskName"></b></div><span id="taskPercent"></span>
+</div>
+<div class="between" id="taskStats"><b id="done"></b><span id="taskTime"></span></div>
+<progress id="progress" max="1" value="0" aria-label="Готовые кадры"></progress>
+<div id="taskFrame" hidden>
+<div class="between"><b id="taskFrameName"></b><span id="taskStep"></span></div>
+<progress id="frameProgress" max="1" value="0" aria-label="Шаги текущего кадра" hidden></progress>
+<p id="taskDetail"></p>
+</div>
+</div>
+<p id="taskConnection" role="status" hidden>Связь с редактором прервалась. Пробую подключиться снова…</p>
+<div id="fail" role="alert"></div>
+<div class="row" id="taskControls" hidden>
+<button id="pause" hidden>Пауза после кадра</button>
+<button class="primary" id="resume" hidden>Продолжить генерацию</button>
+<button id="labStop" type="button" class="danger" hidden>Остановить после кадра</button>
+<button id="cancelSeries" type="button" class="danger" hidden>Отменить серию</button>
+</div>
+<div id="taskPictures" hidden>
+<figure id="sourceFigure" hidden><figcaption id="sourceCaption">Исходник</figcaption>
+<button type="button" id="taskSource" aria-label="Открыть исходник" aria-haspopup="dialog"></button><p id="sourceFile"></p></figure>
+<figure id="outputFigure" hidden><figcaption>Последний готовый кадр</figcaption>
+<button type="button" id="output" aria-label="Открыть готовый кадр" aria-haspopup="dialog"></button><p id="file"></p></figure>
+</div>
+<div class="between" id="taskLinks"><button class="link" type="button" id="galleryRecent" aria-haspopup="dialog">Галерея</button>
+<button class="link" id="folder" hidden>Папка результата</button></div>
+<button id="repeatTask" class="link" type="button" hidden>Повторить с изменениями</button>
+<button id="labTask" class="link" type="button" hidden>В тест LoRA</button>
+<p id="repeatError" role="alert"></p>
+<p id="path"></p>
+</section>
+</div>
+<div id="railScroll" tabindex="-1">
+<div id="randomSettings">
+<section id="seriesParams">
+<div class="between"><h2><svg class="glyph g-sliders" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h6m4 0h8M7 4h4v4H7zM14 10h4v4h-4zM9 16h4v4H9z"/></svg>Параметры генерации</h2><a class="jump" href="#mainEdit">К промпту</a></div>
+<div id="amount">
+<label for="count">Количество кадров<input name="count" type="number" id="count" value="1" min="1" max="1000" step="1" required aria-describedby="amountHelp"></label>
+<div id="quickCounts" role="group" aria-label="Быстрый выбор количества генераций">
+<button type="button">1</button><button type="button">5</button><button type="button">10</button>
+<button type="button">20</button><button type="button">50</button><button type="button">100</button>
+</div>
+<p id="amountHelp"></p>
+</div>
+<div id="formatBlock"><h2>Параметры кадра</h2>
+<div class="row gap">
+<div id="fixedSize">
+<div id="batchFormats" class="frameFormats" role="group" aria-label="Выбрать разрешение кадра"></div>
+<label for="w">Ширина<input type="number" id="w" value="1216" min="1" step="1" required aria-describedby="batchDims"></label>
+<label for="h">Высота<input type="number" id="h" value="1024" min="1" step="1" required aria-describedby="batchDims"></label>
+</div>
+<label for="steps">Шаги<input id="steps" type="number" value="28" min="1" max="100" placeholder="Авто"></label>
+<label for="guidance">Guidance<input id="guidance" type="number" value="5" min="0" max="20" step="any" placeholder="Авто"></label>
+</div>
+<p id="batchDims" role="status"></p>
+<label class="gap" for="seed">Seed<input id="seed" type="number" step="1" min="0" max="4294967295" placeholder="Случайный"></label>
+<fieldset id="formatOptions">
+<legend class="srOnly">Форматы кадров</legend>
+<label><input id="randomSize" type="checkbox" aria-controls="formatList">Случайное разрешение<span id="ratioPreview" aria-hidden="true"><i></i><span></span></span></label>
+<div id="formatList" hidden>
+<p id="formatHint">Каждый кадр получает один из отмеченных размеров с равной вероятностью. Можно вставить размер целиком.</p>
+<div id="formatRows"></div>
+</div>
+</fieldset>
+</div>
+<div id="hiGroup">
+<h3>Обработка кадра<small id="estimate"></small></h3>
+<label for="batchMode">Обработка и результат</label>
+<select id="batchMode"></select>
+<fieldset id="hiPanel" hidden disabled><legend class="srOnly">Параметры увеличения</legend>
+<div class="row gap">
+<label>Масштаб<input id="scale" type="number" min="1.01" max="4" step="any" value="1.5" required></label>
+<label>Denoise<input id="denoise" type="number" min="0" max="1" step="any" value="0.32" required></label>
+<label>Шаги Upscale<input id="refine" type="number" min="1" max="100" placeholder="15"></label>
+</div>
+<p id="denoiseHint">При Denoise 0 выполняется только увеличение.</p>
+<label class="gap">Апскейлер<input id="upscaler" list="available" placeholder="По умолчанию для модели"><datalist id="available"></datalist></label>
+<div id="batchExtra" hidden>
+<label class="checkLine"><input id="batchReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
+<p>Для второго прохода используются «LoRA для Upscale» ниже.</p>
+<details id="batchOverrideBox"><summary>Отдельный промпт Upscale</summary>
+<label for="batchOverride">Заменяет промпт второго прохода для всех кадров, включая слова активации</label>
+<textarea id="batchOverride" placeholder="Промпт каждого кадра плюс слова активации Upscale" maxlength="16000"></textarea>
+</details>
+</div>
+<button id="probe" type="button" class="link gap">Проверить поддержку Upscale</button>
+<p id="info" role="status"></p>
+</fieldset>
+</div>
+<div id="globalLoraBlock" class="folded"><h3><span class="loraTitle">Общие LoRA</span><span class="loraSummary"></span></h3>
+<fieldset id="globalLoras">
+<legend class="srOnly">Общие LoRA</legend>
+<div class="loraPanel">
+<div class="randomToggle"><input type="checkbox" id="randomizeLoras" aria-describedby="chanceHint"><label for="randomizeLoras">Случайный выбор общих LoRA</label></div>
+<span class="hint" id="chanceHint"></span>
+</div>
+<p id="globalLoraError" class="problem" role="status"></p>
+</fieldset>
+</div>
+<div id="hiresLoraBlock" class="folded"><h3><span class="loraTitle">LoRA для Upscale</span><span class="loraSummary"></span></h3>
+<fieldset id="hiresLoras" class="hiresAdapters">
+<legend class="srOnly">LoRA для Upscale</legend>
+<div class="loraPanel">
+<p>Для отдельного Upscale в серии и увеличения из предпросмотра.</p>
+</div>
+<p id="hiresNotice" role="status" hidden>Встроенный Upscale использует LoRA первого прохода.</p>
+</fieldset>
+</div>
+</section>
+</div>
+</div>
+</aside>
+<footer id="foot">Оставьте редактор и ComfyUI запущенными до конца задачи. Выход из редактора — <kbd>Ctrl</kbd> + <kbd>C</kbd> в его терминале.</footer>
+<aside id="cardDock" aria-label="Нижняя панель">
+ <div id="dockHead">
+  <div id="dockTabs" role="tablist" aria-label="Карточки">
+   <button type="button" role="tab" id="castTab" aria-selected="true" aria-controls="castEdit">Персонажи <span id="castTotal">0</span></button>
+   <button type="button" role="tab" id="artistTab" aria-selected="false" aria-controls="artistEdit" tabindex="-1">Стили <span id="artistTotal">0</span></button>
+   <button type="button" role="tab" id="sceneTab" aria-selected="false" aria-controls="scenePanel" tabindex="-1">Сцены <span id="sceneTotal">0</span></button>
+   <button type="button" role="tab" id="environmentTab" aria-selected="false" aria-controls="environmentEdit" tabindex="-1">Окружения <span id="environmentTotal">0</span></button>
+  </div>
+  <button type="button" id="dockSelect" aria-expanded="false" aria-controls="dockBatch">Выбрать</button>
+  <div id="dockBatch" hidden>
+   <span id="dockPicked" role="status"></span>
+   <button type="button" id="dockPickAll">Выбрать все</button>
+   <button type="button" id="dockAddRandom" hidden>В рандомайзер</button>
+   <button type="button" id="dockDelete" class="danger" disabled>Удалить</button>
+   <button type="button" id="dockDeleteProject" class="danger" hidden>Удалить из проекта</button>
+  </div>
+  <div id="dockView" role="group" aria-label="Вид нижней панели">
+   <button type="button" data-view="list" aria-label="Список" title="Список" aria-pressed="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg>
+   </button>
+   <button type="button" data-view="cards" aria-label="Карточки" title="Карточки" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+   </button>
+  </div>
+  <button type="button" id="dockToggle" aria-controls="dockBody" aria-expanded="true" title="Свернуть нижнюю панель" aria-label="Свернуть нижнюю панель">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+ </div>
+ <div id="dockBody">
+  <section class="deck" id="castEdit" data-kind="characters" role="tabpanel" aria-labelledby="castTab">
+   <div class="deckTools">
+    <button type="button" data-open="create">+ Создать</button>
+    <button type="button" data-pick-library="characters" aria-haspopup="dialog" aria-controls="libraryPanel">Библиотека</button>
+   </div>
+   <p id="castError" role="status"></p>
+   <div class="deckRows" id="characterRows"></div>
+  </section>
+  <section class="deck" id="artistEdit" data-kind="artists" role="tabpanel" aria-labelledby="artistTab" hidden>
+   <div class="deckTools">
+    <button type="button" data-open="create">+ Создать</button>
+    <button type="button" data-pick-library="artists" aria-haspopup="dialog" aria-controls="libraryPanel">Библиотека</button>
+   </div>
+   <div class="deckRows" id="artistRows"></div>
+  </section>
+  <section class="deck" id="environmentEdit" data-kind="environments" role="tabpanel" aria-labelledby="environmentTab" hidden>
+   <div class="deckTools">
+    <button type="button" data-open="create">+ Создать</button>
+    <button type="button" data-pick-library="environments" aria-haspopup="dialog" aria-controls="libraryPanel">Библиотека</button>
+   </div>
+   <div class="deckRows" id="environmentRows"></div>
+  </section>
+  <section id="plainScenes" class="deck" role="tabpanel" aria-labelledby="sceneTab" hidden>
+   <div class="deckTools">
+    <button type="button" id="createPlainScene">+ Создать сцену</button>
+    <div class="deckFilter"><input type="search" id="plainSceneSearch" placeholder="Найти сцену" aria-label="Найти сцену"></div>
+   </div>
+   <div class="deckRows" id="plainSceneRows"></div>
+   <p class="deckEmpty" id="plainSceneEmpty" role="status"></p>
+  </section>
+  <section id="scenePanel" role="tabpanel" aria-labelledby="sceneTab" hidden>
+   <div class="sceneActions">
+    <button class="primary" type="button" id="addScene" aria-label="Добавить сцену"><svg class="glyph g-plus" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>Добавить сцену</button>
+    <button type="button" data-pick-library="scenes" aria-haspopup="dialog" aria-controls="libraryPanel">Библиотека</button>
+    <button type="button" id="sceneHelpOpen" aria-haspopup="dialog" aria-controls="sceneHelp" title="Справка по сценам и ролям" aria-label="Справка по сценам и ролям">
+     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9a2.7 2.7 0 1 1 4.3 2.2c-1.1.8-1.6 1.1-1.6 2.2M12 16.8v.1"/></svg>
+    </button>
+    <p id="sceneError" role="status"></p>
+   </div>
+<fieldset id="sceneFields"><legend class="srOnly">Сцены для генерации</legend><div id="sceneList"></div></fieldset>
+<p id="sceneEmptyHint" class="deckEmpty">Создайте первую сцену.</p>
+<template id="sceneRow">
+<div class="sceneRow">
+<div class="sceneBar">
+<button type="button" class="sceneEdit" aria-haspopup="dialog">
+<span class="sceneCover"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m3 17 5-4 4 3 5-6 4 5"/></svg><img alt="" loading="lazy" hidden></span>
+<strong></strong><span class="sceneSnippet"></span><span class="sceneMaps" hidden></span><span class="sceneCount"></span>
+<svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l4 4M4 20l5-1L21 7a2.83 2.83 0 0 0-4-4L5 15z"/></svg>
+</button>
+</div>
+<dialog class="sceneDialog">
+<div class="sceneTitle"><h2></h2><button class="sceneClose" type="button" aria-label="Закрыть редактор сцены" title="Закрыть (Esc)"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
+<div class="sceneScroll">
+<fieldset class="sceneBody">
+<label class="sceneNameField">Название сцены<input type="text" class="sceneName" autocomplete="off" placeholder="Прогулка у моря"></label>
+<div class="sceneCoverTools">
+ <span>Обложка</span><img alt="Обложка сцены" hidden>
+ <button type="button" class="coverGallery">Из галереи</button>
+ <button type="button" class="coverFile">Выбрать файл</button>
+ <input type="file" class="coverInput" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+ <button type="button" class="coverCrop" hidden>Кадрировать</button>
+ <button type="button" class="coverClear" hidden>Убрать</button>
+ <span class="coverStatus" role="status"></span>
+</div>
+<div class="sceneCast"><span>Персонажей</span><fieldset class="people"><legend class="srOnly"></legend>
+<label><input type="radio" value="1"><span>1</span></label>
+<label><input type="radio" value="2"><span>2</span></label>
+<label><input type="radio" value="3"><span>3</span></label>
+</fieldset></div>
+<div class="sceneText">
+<div class="sceneHead">
+<div class="roleTools" role="group"><span class="hint">Вставить роль</span>
+<button type="button">{char1}</button><button type="button">{char2}</button><button type="button">{char3}</button></div>
+<label class="sceneLevel">Guidance<input class="sceneGuidance" type="text" inputmode="decimal" autocomplete="off" aria-describedby="guidanceHint" placeholder="Общее"></label>
+</div>
+<div class="improveLine"><label class="scenePromptLabel">Промпт сцены</label><button type="button" class="improvePrompt" aria-haspopup="dialog" data-improve="scene">Улучшить</button></div>
+<textarea class="positive" spellcheck="false" aria-describedby="roleHint" placeholder="Действие, место, композиция, например walking, {rain | snow}, city street"></textarea>
+<details><summary>Негативный промпт сцены<button type="button" class="improvePrompt" aria-haspopup="dialog" data-negative="scene">Сгенерировать</button></summary>
+<textarea class="exclude" spellcheck="false" placeholder="Дополнит общий негативный промпт. Например, extra people, motion blur"></textarea></details>
+<details class="loraPanel"><summary>LoRA сцены<span></span></summary>
+<span class="loraInheritance hint"></span>
+</details>
+<div class="sceneControl">
+<div class="between"><b>Наборы ControlNet <span class="setCount"></span></b>
+<div class="libTools"><button type="button" class="fromLibrary">Из библиотеки</button>
+<button type="button" class="addControlSet">+ Добавить набор</button></div></div>
+<p class="hint">Для каждого кадра выбирается один случайный набор. Можно заполнить обе карты или только одну.</p>
+<div class="sceneMapOptions" hidden>
+<div class="between"><label class="checkLine"><input type="checkbox" class="sceneFit">Размер по референсу выбранного набора</label>
+<button type="button" class="link sceneRefresh">Обновить модели</button></div>
+<p class="sceneModelStatus" role="status"></p></div>
+<div class="sceneCards"></div>
+</div></div>
+</fieldset></div>
+<div class="sceneFooter"><button type="button" class="removeScene">Удалить сцену</button>
+<span class="sceneFeedback" role="status"></span>
+<button type="button" class="saveScene">Сохранить в библиотеку</button>
+<button type="button" class="primary sceneDone">Готово</button></div>
+</dialog>
+</div>
+</template>
+<template id="controlSetTemplate">
+<details class="controlSet" open>
+<summary><b></b><span class="setThumbs"></span><span class="setStatus"></span></summary>
+<div class="setTools">
+<button class="setBoth" type="button">Один референс для обеих карт</button>
+<input class="setFile" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+<button type="button" class="saveSet link">Сохранить в библиотеку</button>
+<button type="button" class="setDelete link danger">Удалить набор</button>
+</div>
+<div class="setSlots"></div>
+</details>
+</template>
+<template id="loraControls">
+<div class="loraList"></div>
+<div class="loraTools">
+<select class="loraPicker" aria-label="Доступные LoRA"></select>
+<button type="button" class="loraRefresh" aria-label="Обновить список LoRA" title="Обновить список LoRA"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+</div>
+<span class="loraNote hint" role="status"></span>
+</template>
+<template id="loraTemplate">
+<div class="loraEntry">
+<strong></strong>
+<label class="weightBox">Вес · 0–LORA_MAX_HERE<input type="text" inputmode="decimal" autocomplete="off" class="loraWeight"></label>
+<label class="chanceBox" hidden>Шанс, %<input type="text" inputmode="decimal" autocomplete="off" class="loraChance" aria-describedby="chanceHint" placeholder="0–100"></label>
+<label>Слова активации<input type="text" class="loraTrigger" placeholder="Необязательно, через запятую" spellcheck="false"></label>
+<button type="button">Убрать</button>
+</div>
+</template>
+  </section>
+ </div>
+</aside>
+</main>
+<dialog id="stylePicker" aria-labelledby="styleTitle">
+ <div class="styleHeader">
+  <h1 id="styleTitle">Выбрать стиль</h1>
+  <button type="button" id="styleRandom">Случайный стиль</button>
+  <button type="button" id="styleClose" aria-label="Закрыть">×</button>
+ </div>
+ <div class="styleContent">
+  <div id="styleGrid" role="group" aria-label="Стили"></div>
+  <div class="styleDetail">
+   <img id="stylePreview" alt="" width="640" height="640">
+   <div class="styleCaption" aria-live="polite">
+    <h2 id="styleName"></h2>
+    <div id="styleTags" lang="en"></div>
+   </div>
+  </div>
+ </div>
+ <div class="styleFooter">
+  <small title="Seed 7140301 · 1024 × 1024 · Euler a · 20 шагов · CFG 5">Превью на WAI Illustrious v17</small>
+  <label hidden><input type="checkbox" id="styleKeep" checked>Сохранить свои теги</label>
+  <span id="styleError" role="alert"></span>
+  <button type="button" id="styleCancel">Отмена</button>
+  <button type="button" class="primary" id="styleApply">Применить стиль</button>
+ </div>
+</dialog>
+<dialog id="promptAssistant" aria-labelledby="improveTitle">
+ <div class="improveHeader">
+  <h2 id="improveTitle">Улучшить промпт</h2>
+  <span></span>
+  <div id="promptProvider" role="group" aria-label="Источник модели">
+   <button type="button" aria-pressed="true" data-provider="local">Локально</button>
+   <button type="button" aria-pressed="false" data-provider="openai">OpenAI API</button>
+  </div>
+  <button type="button" id="improveClose" aria-label="Закрыть">×</button>
+ </div>
+ <div class="improveScroll">
+  <div id="openaiPanel" hidden>
+   <button type="button" id="openaiManage" aria-controls="engineDialog" aria-haspopup="dialog">Добавить ключ в настройках</button>
+  </div>
+  <div id="generationOptions" hidden>
+   <label id="generationUseField"><input type="checkbox" id="generationUsePrompt"><span id="generationUseLabel">Учитывать текущий промпт</span></label>
+   <div id="generationDetailField" hidden>
+    <div id="generationDetailLabel">Подробность</div>
+    <div id="generationDetail" role="group" aria-labelledby="generationDetailLabel">
+     <button type="button" data-detail="low" aria-pressed="false" title="Только основные признаки, обычно 2–3 тега">Низкая</button>
+     <button type="button" data-detail="medium" aria-pressed="true" title="Основные признаки и отличительные детали">Средняя</button>
+     <button type="button" data-detail="high" aria-pressed="false" title="Подробное описание выбранного блока">Высокая</button>
+    </div>
+   </div>
+  </div>
+  <div class="improveCompare">
+   <div class="improveSide">
+    <button type="button" id="improvePin" aria-expanded="false" aria-controls="improveLockGroup" hidden>
+     <span>Закрепить фрагменты</span>
+    </button>
+    <label id="improveSourceLabel" for="improveSource">Исходный промпт</label>
+    <textarea id="improveSource" maxlength="16000" spellcheck="false" placeholder="Теги или описание сцены на русском"></textarea>
+    <div id="generationGuidance" hidden>
+     <label for="generationWishes">Пожелания <small>· необязательно</small></label>
+     <textarea id="generationWishes" maxlength="1200" placeholder="Что сгенерировать и каких деталей избегать?"></textarea>
+    </div>
+    <div id="improveLockGroup">
+    <div class="improveCaption">Закрепить фрагменты</div>
+    <div id="improveLocks" class="improveChips"></div>
+    <small>Нажми на тег, чтобы закрепить его. Остальные теги можно менять.</small>
+    </div>
+    <div id="negativeContext" hidden>
+     <label for="negativePositive">Позитивный промпт <small>· только для чтения</small></label>
+     <textarea id="negativePositive" readonly maxlength="32000" spellcheck="false" placeholder="Позитивный промпт не задан"></textarea>
+    </div>
+   </div>
+   <div class="improveSide">
+    <div class="improveLine"><label for="improveResult">Результат</label>
+     <div id="improveVariants" role="group" aria-label="Варианты промпта"></div>
+    </div>
+    <textarea id="improveResult" readonly spellcheck="false" placeholder="Здесь появится предложенный промпт"></textarea>
+    <p id="improveWhy"></p>
+    <div id="improveChanges"></div>
+   </div>
+  </div>
+  <label for="improveInstruction"><span id="improveInstructionTitle">Пожелания</span> <small id="improveInstructionHint">· необязательно</small></label>
+  <textarea id="improveInstruction" maxlength="1200" rows="2" placeholder="Например, добавь дождь и неоновые отражения, сохрани позу"></textarea>
+  <div id="negativeTools" hidden>
+   <div class="negativePresets">
+    <select id="negativePreset" aria-label="Пресет негативного промпта"></select>
+    <button type="button" id="negativeSave">Сохранить пресет</button>
+    <button type="button" id="negativeDelete" title="Удалить пресет" disabled>Удалить</button>
+   </div>
+   <div id="negativeNaming" class="negativePresets" hidden>
+    <input id="negativeName" maxlength="80" placeholder="Название пресета" aria-label="Название пресета">
+    <button type="button" id="negativeCommit">Сохранить</button>
+    <button type="button" id="negativeCancel">Отмена</button>
+   </div>
+  </div>
+  <details id="improveSettings">
+   <summary><span>Параметры</span><small id="improveSummary"></small><small id="improveModelName"></small></summary>
+   <div class="improveControls">
+    <div class="improveModel">
+     <label for="improveModel">Модель <small id="improveModelSize" title="Размер файлов модели на диске"></small></label>
+     <div>
+      <select id="improveModel" disabled></select>
+      <button type="button" id="improveFolder" aria-label="Открыть папку моделей" title="Открыть папку моделей GGUF"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></button>
+      <button type="button" id="improveRefresh" aria-label="Обновить список моделей" title="Обновить список моделей"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+     </div>
+    </div>
+    <div class="improveModeField">
+     <div class="improveModeLabel">
+      <label for="improveMode">Режим</label>
+      <button type="button" id="improveHelp" aria-label="Как работают режимы" aria-haspopup="dialog" aria-controls="improveModeHelp" title="Как работают режимы">?</button>
+      <small id="improveModeOff" hidden>Выключен</small>
+     </div>
+     <select id="improveMode">
+     <option value="full">Полное улучшение</option><option value="detail">Детализация</option>
+     <option value="composition">Композиция</option><option value="light">Освещение</option>
+     <option value="mood">Атмосфера</option><option value="clean">Оптимизация</option>
+     <option value="creative">Креативный</option><option value="translate">Перевод в теги</option>
+     </select>
+    </div>
+    <label><span id="improveStrengthTitle">Сила изменений</span> <output id="improvePercent" for="improveStrength">50%</output>
+     <input id="improveStrength" type="range" min="1" max="100" value="50">
+    </label>
+    <label>Варианты<select id="improveCount"><option>1</option><option>2</option><option>3</option></select></label>
+    <label id="generationContextField" hidden>Контекст
+     <select id="generationContext">
+      <option value="prompt">Из промпта</option>
+      <option value="none">Без контекста</option>
+      <option value="custom">Свой контекст</option>
+     </select>
+    </label>
+   </div>
+   <div id="negativeFilters" hidden>
+    <div class="improveCaption">Категории исключений</div>
+    <div id="negativeCategories" class="improveChips" role="group" aria-label="Категории исключений">
+     <button type="button" data-category="quality">Качество</button>
+     <button type="button" data-category="anatomy">Анатомия</button>
+     <button type="button" data-category="composition">Композиция</button>
+     <button type="button" data-category="artifacts">Артефакты</button>
+     <button type="button" data-category="text">Текст и водяные знаки</button>
+    </div>
+   </div>
+  </details>
+ </div>
+ <div class="improveFooter">
+  <div id="improveStatus" role="status"></div>
+  <kbd id="improveShortcut" hidden>Ctrl + Enter</kbd>
+  <button id="improveRun" type="button">Предложить</button>
+  <button id="negativeAppend" type="button" hidden disabled>Дополнить</button>
+  <button id="improveApply" type="button" class="primary" disabled>Применить</button>
+ </div>
+</dialog>
+<dialog id="improveModeHelp" aria-labelledby="improveHelpTitle" closedby="any">
+ <form method="dialog">
+  <h1 id="improveHelpTitle">Как работают режимы</h1>
+  <button type="submit" autofocus aria-label="Закрыть справку">×</button>
+ </form>
+ <div class="modeHelpBody">
+  <div id="improveRegularHelp">
+   <p>Пожелания заменяют выбранный режим. Очистите поле пожеланий, чтобы снова использовать режим.</p>
+   <dl>
+    <dt>Полное улучшение</dt><dd>Подбирает детали окружения, композицию, атмосферу и свет так, чтобы они сочетались.</dd>
+    <dt>Детализация</dt><dd>Добавляет предметы, материалы и фактуры, которые подходят сцене.</dd>
+    <dt>Композиция</dt><dd>Меняет ракурс, крупность плана, кадрирование и глубину сцены.</dd>
+    <dt>Освещение</dt><dd>Уточняет источники и цвет света, тени и отражения.</dd>
+    <dt>Атмосфера</dt><dd>Подбирает время суток, погоду и эффекты вроде тумана, чтобы передать настроение.</dd>
+    <dt>Оптимизация</dt><dd>Ищет повторяющиеся и противоречивые теги и предлагает их убрать.</dd>
+    <dt>Креативный</dt><dd>Предлагает необычные детали и сочетания в рамках исходного замысла.</dd>
+    <dt>Перевод в теги</dt><dd>Превращает описание сцены в английские теги без добавления новых деталей.</dd>
+   </dl>
+   <p>Закреплённые теги сохраняются во всех режимах.</p>
+  </div>
+  <div id="improveNegativeHelp" hidden>
+   <p>Режимы негативного промпта подбирают исключения из выбранных категорий.</p>
+   <dl>
+    <dt>Базовый</dt><dd>Предлагает общие исключения без привязки к конкретной сцене.</dd>
+    <dt>По промпту</dt><dd>Учитывает персонажей, позы и композицию из позитивного промпта, чтобы подобрать подходящие исключения.</dd>
+    <dt>Улучшение</dt><dd>Дополняет текущий негативный промпт и предлагает убрать повторы и конфликты с описанием сцены.</dd>
+   </dl>
+  </div>
+ </div>
+</dialog>
+<dialog id="taggerPage" aria-labelledby="taggerTitle">
+ <div class="tagHeading">
+  <h2 id="taggerTitle">Теггер</h2>
+  <span id="tagModels">Локальное распознавание</span>
+  <button type="button" id="tagClose" aria-label="Закрыть теггер">×</button>
+ </div>
+ <div class="tagLayout">
+  <div class="tagInput">
+   <input type="file" id="tagFile" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+   <button id="tagDrop" type="button" aria-label="Выбрать изображение">
+    <img id="tagImage" hidden alt="Изображение для распознавания">
+    <span id="tagEmpty">
+     <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-4 3 3 5-6 5 5"/></svg>
+     <strong>Перетащите изображение сюда</strong>
+     <span>или вставьте через Ctrl+V</span>
+    </span>
+   </button>
+   <div class="tagActions">
+    <button type="button" id="tagChoose">Выбрать файл</button>
+    <button type="button" id="tagGallery">Из галереи</button>
+    <span id="tagDimensions"></span>
+   </div>
+  </div>
+  <div class="tagOutput">
+   <div class="tagTools">
+    <h3>Распознанные теги</h3>
+    <button type="button" id="tagRetry" hidden>Повторить</button>
+   </div>
+   <div id="tagResults">
+    <div id="tagStatus" role="status">Выберите изображение, чтобы распознать теги и стили.</div>
+    <div id="tagGroups"></div>
+   </div>
+   <div class="tagFooter">
+    <span id="tagCount"></span>
+    <button type="button" id="tagCreate" aria-haspopup="dialog" disabled>Создать сцену</button>
+    <button type="button" id="tagGenerate" class="primary" aria-haspopup="dialog" aria-controls="tagGeneration" disabled>Создать генерацию</button>
+   </div>
+  </div>
+ </div>
+</dialog>
+<dialog id="tagGeneration" aria-labelledby="tagGenerationTitle">
+ <form id="tagGenerationForm">
+  <div class="tagHeading">
+   <h2 id="tagGenerationTitle">Создать генерацию</h2>
+   <button id="tagGenerationClose" type="button" aria-label="Закрыть">×</button>
+  </div>
+  <div class="tagComposer">
+   <div class="tagPicker">
+    <div id="tagDestination" role="group" aria-label="Куда добавлять теги">
+     <button type="button" aria-pressed="true" aria-controls="tagPositive">В промпт</button>
+     <button type="button" aria-pressed="false" aria-controls="tagNegative">В негативный</button>
+    </div>
+    <div id="tagChoices"></div>
+   </div>
+   <div class="tagPrompts">
+    <label for="tagPositive">Промпт</label>
+    <textarea id="tagPositive" required maxlength="16000" spellcheck="false" placeholder="Выберите теги или введите промпт"></textarea>
+    <label for="tagNegative">Негативный промпт</label>
+    <textarea id="tagNegative" maxlength="16000" spellcheck="false" placeholder="Например, blurry, watermark, extra fingers"></textarea>
+    <label class="tagSize"><input type="checkbox" id="tagUseSize"> Размер по изображению <span id="tagSizeLabel"></span></label>
+   </div>
+  </div>
+  <div class="tagFooter">
+   <span id="tagGenerationError" role="alert"></span>
+   <button type="button" id="tagCancel">Отмена</button>
+   <button type="submit" class="primary" id="tagOpenTab">Создать вкладку</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="dexPage" aria-labelledby="dexTitle">
+ <div class="dexTop">
+  <h2 id="dexTitle">Animadex</h2>
+  <div id="dexKinds" class="dexSegment" role="group" aria-label="Раздел каталога">
+   <button type="button" data-kind="characters">Персонажи</button>
+   <button type="button" data-kind="artists">Художники</button>
+  </div>
+  <form id="dexSearch" role="search">
+   <input id="dexQuery" type="search" aria-label="Поиск в Animadex" maxlength="160" autocomplete="off">
+   <button title="Найти" aria-label="Найти"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button>
+  </form>
+  <button type="button" id="dexClose" title="Закрыть Animadex · Esc" aria-label="Закрыть Animadex">×</button>
+ </div>
+ <div class="dexBar">
+  <button type="button" id="dexFilterToggle" aria-controls="dexFilters" aria-expanded="true">Фильтры</button>
+  <div class="dexSegment" id="dexSort" role="group" aria-label="Сортировка">
+   <button type="button" data-sort="count">По числу работ</button>
+   <button type="button" data-sort="az">По имени</button>
+   <button type="button" data-sort="score">По оценке</button>
+   <button type="button" data-sort="random" title="Перемешать каталог">Перемешать</button>
+  </div>
+  <label id="dexLoraLabel"><input type="checkbox" id="dexLora">С LoRA</label>
+  <label id="dexSizeLabel">Размер<input id="dexSize" type="range" min="104" max="280" step="8" value="144"></label>
+ </div>
+ <div id="dexBody">
+  <div id="dexFilters">
+   <div class="dexFilterHead"><strong>Фильтры</strong><button type="button" id="dexReset">Сбросить</button></div>
+   <div id="dexGroups"></div>
+  </div>
+  <div id="dexContent">
+   <div id="dexNav">
+    <span id="dexTotal"></span>
+    <form id="dexPager" aria-label="Страницы каталога">
+     <button type="button" id="dexPrev" aria-label="Предыдущая страница" title="Назад">←</button>
+     <input id="dexNumber" aria-label="Номер страницы" type="number" min="1" value="1" required>
+     <span id="dexPages"></span>
+     <button type="button" id="dexNext" aria-label="Следующая страница" title="Вперёд">→</button>
+     <button type="button" id="dexRandom">Случайная страница</button>
+    </form>
+   </div>
+   <div id="dexMessage" role="status"><span></span><button type="button" id="dexRetry" hidden>Повторить</button></div>
+   <div id="dexGrid" tabindex="0" aria-label="Результаты Animadex"></div>
+  </div>
+ </div>
+</dialog>
+<dialog id="libraryPanel" aria-labelledby="libraryHeading">
+ <div class="shelfHeader">
+  <h2 id="libraryHeading" tabindex="-1" autofocus>Библиотека</h2>
+  <div id="libraryKinds" role="group" aria-label="Раздел библиотеки">
+   <button type="button" data-kind="characters" aria-pressed="true">Персонажи</button>
+   <button type="button" data-kind="artists" aria-pressed="false">Стили</button>
+   <button type="button" data-kind="scenes" aria-pressed="false">Сцены</button>
+   <button type="button" data-kind="environments" aria-pressed="false">Окружения</button>
+   <button type="button" data-kind="poses" aria-pressed="false">ControlNet</button>
+  </div>
+  <button type="button" id="closeLibrary" aria-label="Закрыть библиотеку" title="Закрыть (Esc)"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+ </div>
+ <div class="shelfTools">
+  <input id="libraryQuery" type="search" autocomplete="off" placeholder="Поиск по имени или промпту" aria-label="Поиск в библиотеке">
+  <span id="shelfTotal"></span>
+  <div id="libraryView" role="group" aria-label="Вид библиотеки"></div>
+  <div id="libraryWelcome" hidden>
+   <svg viewBox="0 0 300 196" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <defs>
+     <g id="cover-characters">
+      <path d="M12 50Q3 41 9 23Q12 6 31 7L27 2Q40 3 44 9Q63 10 64 34L69 43L60 42L62 52L51 48M17 37Q8 26 24 16M14 35Q29 32 35 17Q39 27 53 31L49 21Q61 31 55 42"/>
+      <path d="M17 35Q19 50 36 55Q52 51 55 33M30 53V58Q15 60 11 70M42 53V58Q57 60 61 70M26 59L36 66L46 59M33 47Q36 49 39 47"/>
+      <path d="M26 36v4M46 36v4" stroke-width="4"/>
+     </g>
+     <g id="cover-artists">
+      <path d="M33 63C11 63 1 43 9 24C18 1 50 0 63 20C72 35 62 45 49 43C40 41 37 46 41 51C46 59 40 63 33 63Z"/>
+      <g fill="currentColor" stroke="none"><circle cx="18" cy="33" r="4"/><circle cx="27" cy="20" r="4"/><circle cx="43" cy="18" r="4"/><circle cx="54" cy="29" r="4"/></g>
+      <circle cx="26" cy="48" r="5"/>
+     </g>
+     <g id="cover-scenes">
+      <path d="M9 29H65V58Q65 63 60 63H14Q9 63 9 58ZM9 29L6 17L60 4L63 16ZM17 15L26 24M34 11L43 20M50 7L59 16M9 39H65M24 29L17 39M41 29L34 39M58 29L51 39"/>
+      <path d="M32 44L43 51L32 58Z" fill="currentColor"/>
+     </g>
+     <g id="cover-environments">
+      <circle cx="49" cy="17" r="9"/>
+      <path d="M3 53L25 16L42 44M15 33L23 30L28 34L32 28M34 53L51 33L68 53M7 53H65M19 60H55M29 67H42M5 19H13M10 12H19"/>
+     </g>
+     <g id="cover-poses">
+      <circle cx="37" cy="9" r="6"/>
+      <path d="M37 15L36 22L30 42L16 50L11 66M36 22L21 26L9 16M36 22L52 27L64 17M30 42L46 48L56 65"/>
+      <path d="M36 22h.1M30 42h.1M16 50h.1M11 66h.1M21 26h.1M9 16h.1M52 27h.1M64 17h.1M46 48h.1M56 65h.1" stroke-width="7"/>
+     </g>
+    </defs>
+    <g class="welcomeBack" stroke-width="1.5">
+     <g transform="rotate(-16 106 120)">
+      <rect x="44" y="46" width="104" height="128" rx="13"/>
+      <path d="M58 142H120M58 153H88M59 125L83 88L113 125ZM77 72a7 7 0 1 1-14 0a7 7 0 1 1 14 0Z" fill="none"/>
+     </g>
+     <g transform="rotate(16 194 120)">
+      <rect x="152" y="46" width="104" height="128" rx="13"/>
+      <path d="M185 142H242M185 153H228M191 111Q230 102 241 74M195 127Q232 119 243 100M204 80Q215 77 226 60" fill="none"/>
+     </g>
+    </g>
+    <rect class="welcomeFront" x="89" y="20" width="122" height="152" rx="15" stroke-width="1.6"/>
+    <rect x="99" y="30" width="102" height="102" rx="8" fill="var(--tint)" stroke="none"/>
+    <use id="libraryCover" x="114" y="45" stroke-width="2.6"/>
+    <path d="M104 146H159M104 156H139" opacity=".55" stroke-width="3"/>
+    <path d="M183 150H195M189 144V156" stroke-width="2.6"/>
+    <path d="M48 23Q49 34 59 35Q49 36 48 47Q47 36 37 35Q47 34 48 23ZM264 145Q265 154 273 155Q265 156 264 165Q263 156 255 155Q263 154 264 145Z" fill="currentColor"/>
+    <path d="M238 21V33M232 27H244M21 123V131M17 127H25" stroke-width="2"/>
+   </svg>
+   <h3 id="libraryWelcomeTitle"></h3>
+   <p id="libraryWelcomeText"></p>
+  </div>
+  <button type="button" id="buildPose" hidden>Редактор OpenPose</button>
+  <button type="button" id="libraryImport" data-glyph="book" aria-haspopup="dialog" aria-controls="dexPage" hidden>Добавить из Animadex</button>
+  <button type="button" class="primary" id="libraryCreate" data-glyph="plus"><span>Создать персонажа</span></button>
+ </div>
+ <div id="libraryRows"></div>
+ <p id="libraryMessage" role="status"></p>
+ <div id="librarySelection" hidden>
+  <span id="pickedCount" role="status"></span>
+  <button type="button" id="pickVisible">Выбрать все</button>
+  <button type="button" id="pickClear">Снять выбор</button>
+  <button type="button" id="pickCancel">Отмена</button>
+  <button type="button" id="pickAdd" class="primary" disabled>В рандомайзер</button>
+ </div>
+</dialog>
+<div id="sceneDraft"></div>
+<dialog id="libraryPreview" aria-labelledby="libraryTitle">
+ <div class="cardTop"><h2 id="libraryTitle"></h2><button type="button" id="libraryClose" aria-label="Закрыть">×</button></div>
+ <div class="libraryDetails">
+  <img id="libraryImage" alt="" hidden>
+  <div><p id="libraryMeta"></p><p id="libraryPrompt"></p><p id="libraryNegative"></p>
+  </div>
+ </div>
+ <div id="sceneInsert" hidden>
+  <div id="sceneInsertRoles"></div>
+  <label for="sceneInsertText">Добавить к промпту</label>
+  <textarea id="sceneInsertText" rows="3" maxlength="16000" spellcheck="false"></textarea>
+  <div id="sceneInsertOptions"></div>
+ </div>
+ <p id="libraryError" role="alert"></p>
+ <div class="cardBottom">
+  <button type="button" id="removeTemplate">Удалить из библиотеки</button>
+  <button type="button" id="editTemplate">Редактировать</button>
+  <button type="button" class="primary" id="libraryAdd">Добавить в рандомайзер</button>
+  <button type="button" class="primary" id="plainSceneAdd" hidden>Добавить в генерацию</button>
+ </div>
+</dialog>
+<dialog id="cardDialog" aria-labelledby="cardHeading">
+ <div class="cardTop">
+  <button type="button" id="cardBack" aria-label="Назад" hidden>←</button>
+  <h2 id="cardHeading"></h2>
+  <button type="button" id="cardClose" aria-label="Закрыть">×</button>
+ </div>
+ <div id="cardBrowser" hidden>
+  <div id="cardResults"></div>
+  <div id="cardPages"><button type="button" id="cardPrev">Назад</button><span id="cardPage"></span><button type="button" id="cardNext">Далее</button></div>
+ </div>
+ <form id="cardForm">
+  <div class="cardFields">
+   <div class="cardPortrait">
+    <div id="cardPicture"></div>
+    <button type="button" id="cardCrop" hidden>Кадрировать</button>
+    <button type="button" id="cardGallery">Из галереи</button>
+    <button type="button" id="cardFile">Выбрать файл</button>
+    <input type="file" id="cardUpload" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+    <button type="button" id="cardClear" hidden>Убрать фото</button>
+    <button type="button" id="cardDelete" hidden>Удалить из библиотеки</button>
+   </div>
+   <div class="cardText">
+    <label><span id="cardNameLabel">Имя</span><input id="cardName" required maxlength="16000" autocomplete="off"></label>
+    <label>Базовый промпт<textarea id="cardBase" rows="2" maxlength="16000" spellcheck="false" placeholder="По умолчанию используется имя"></textarea></label>
+    <div>
+     <div class="between"><label for="cardFull" id="cardFullLabel">Полный промпт</label><button type="button" id="generateCardEnvironment" aria-haspopup="dialog" title="Сгенерировать окружение" aria-label="Сгенерировать окружение" hidden></button></div>
+     <textarea id="cardFull" rows="5" maxlength="16000" spellcheck="false" placeholder="Включите базовый тег и детали"></textarea>
+    </div>
+    <label class="cardMode">Использовать<select id="cardMode"><option value="full">Полный</option><option value="base">Базовый</option></select></label>
+    <p id="cardHint"></p>
+   </div>
+  </div>
+  <div class="cardBottom">
+   <button type="button" id="cardDetach">Убрать из вкладки</button>
+   <button type="button" id="cardCopy">Сохранить копию</button>
+   <button type="button" id="cardLibraryOnly" hidden>Сохранить в библиотеку</button>
+   <button type="submit" class="primary" id="cardSave">Сохранить</button>
+  </div>
+ </form>
+ <p id="cardStatus" role="status"></p>
+</dialog>
+<dialog id="cropDialog" aria-labelledby="cropHeading">
+ <div class="cardTop"><h2 id="cropHeading">Кадрирование</h2><button type="button" id="cropClose" aria-label="Закрыть">×</button></div>
+ <p id="cropHint">Перетащите изображение. Меняйте масштаб колёсиком или ползунком.</p>
+ <div id="cropArea">
+  <canvas id="cropCanvas" width="640" height="640" tabindex="0" aria-label="Перемещайте изображение мышью или стрелками. Колесо меняет масштаб."></canvas>
+ </div>
+ <div class="cropScale">
+  <button id="cropMinus" type="button" aria-label="Отдалить">−</button>
+  <input id="cropZoom" type="range" min="100" max="600" step="1" value="100" aria-label="Масштаб">
+  <button id="cropPlus" type="button" aria-label="Приблизить">+</button>
+  <output id="cropPercent" for="cropZoom">100%</output>
+ </div>
+ <div class="cardBottom"><button id="cropReset" type="button">Сбросить</button>
+  <button type="button" id="cropCancel">Отмена</button>
+  <button type="button" id="cropApply" class="primary">Применить</button>
+ </div>
+</dialog>
+<dialog id="sceneHelp" aria-labelledby="sceneHelpTitle" closedby="any">
+ <div class="between">
+  <h2 id="sceneHelpTitle">Сцены и роли</h2>
+  <button type="button" id="sceneHelpClose" aria-label="Закрыть справку" autofocus>×</button>
+ </div>
+ <h3>Выбор сцены</h3>
+ <p>Перетащите сцены и персонажей из нижней панели в блок «Для генерации». Для каждого кадра рандомайзер выберет одну сцену и столько разных персонажей, сколько указано в ней.</p>
+ <h3>Роли в промпте</h3>
+ <p>Укажите, кто что делает, с помощью обозначений <code>{char1}</code> и <code>{char2}</code>. Например, один персонаж играет на пианино, а второй слушает.</p>
+ <pre><code>{char1}, playing piano, {char2}, listening to {char1}</code></pre>
+ <p id="roleHint">При первом упоминании редактор подставит выбранный промпт карточки, при повторном — базовый промпт. Персонажей без роли он поставит в начало сцены.</p>
+ <h3>Guidance</h3>
+ <p id="guidanceHint">Значение от 0 до 20 действует только для этой сцены. Оставьте поле пустым, чтобы использовать общее значение.</p>
+</dialog>
+<dialog id="setLibrary" aria-labelledby="libTitle">
+<div class="between libHead"><div><h2 id="libTitle">Библиотека ControlNet</h2><p id="libTarget"></p></div>
+<div class="libTools"><button type="button" id="buildSet" class="primary">＋ Собрать набор</button><button type="button" id="createPose">Редактор OpenPose</button><button type="button" class="libClose" aria-label="Закрыть библиотеку">✕</button></div></div>
+<div class="libFilters">
+<button type="button" id="libImport" hidden>Из «Без проекта»</button>
+<input type="search" id="libSearch" aria-label="Поиск по названию" placeholder="Поиск по названию" autocomplete="off">
+<select id="libKind" aria-label="Состав набора">
+<option value="all">Все наборы</option><option value="pair">OpenPose + Depth</option>
+<option value="openpose">Только OpenPose</option><option value="depth">Только Depth</option></select>
+</div>
+<div id="libGrid"></div>
+<div class="libFoot">
+<div><label class="checkLine" id="libForceLabel" hidden><input type="checkbox" id="libForceHires">Применить выбранные карты на Upscale</label><p id="libHint" role="status"></p><p id="libError" role="alert"></p></div>
+<div class="libTools"><button type="button" id="libReplace" hidden>Заменить текущие</button>
+<button type="button" id="libInsert" class="primary" disabled>Добавить</button></div>
+</div>
+</dialog>
+<dialog id="setBuilder" aria-labelledby="builderTitle">
+<div class="between libHead">
+<div><h2 id="builderTitle">Собрать набор</h2><p id="builderHint">Добавьте одну или обе карты. Если карта уже есть, выберите «Готовая карта» перед загрузкой.</p></div>
+<button type="button" class="libClose" aria-label="Закрыть конструктор">✕</button>
+</div>
+<div class="builderScroll">
+<div id="setActions" hidden>
+ <button type="button" id="editPose">Править позу</button>
+ <button type="button" id="deleteSet" class="danger">Удалить из библиотеки</button>
+ <label id="poseDestination" hidden>Сцена<select id="poseScene"></select></label>
+ <button type="button" id="managePoses">Выбрать несколько</button>
+ <button type="button" id="insertSet">Добавить в сцену</button>
+</div>
+<div class="builderName">
+<label>Название набора<input id="builderName" maxlength="100" autocomplete="off" placeholder="Например, у окна · вид сбоку"></label>
+<button type="button" id="builderBoth">Одно фото для обеих карт</button>
+<input type="file" id="builderPhoto" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+</div>
+<div id="builderSlots"></div>
+</div>
+<div class="libFoot">
+<div><p id="builderStatus" role="status"></p><p id="builderError" role="alert"></p></div>
+<div class="libTools"><button type="button" class="libClose">Отмена</button>
+ <button type="button" id="builderCopy" hidden>Сохранить копию</button>
+<button type="button" class="primary" id="builderSave">Сохранить набор</button></div>
+</div>
+</dialog>
+<template id="libItem">
+<article class="libItem">
+<div class="libPreviews"></div>
+<button type="button" class="libSelect" aria-pressed="false"><span></span><b></b></button>
+<div class="libDetails"></div>
+<div class="libTools"><button type="button" class="link libRename">Переименовать</button>
+<button type="button" class="link danger libDelete">Удалить</button></div>
+</article>
+</template>
+<dialog id="poseMaker" aria-labelledby="poseTitle">
+ <div class="between libHead">
+  <h2 id="poseTitle">Создать OpenPose</h2>
+  <button type="button" class="libClose" id="poseClose" aria-label="Закрыть редактор позы">✕</button>
+ </div>
+ <div class="poseBody">
+  <div class="poseWorkspace">
+   <div id="poseGuide" hidden>
+    <span id="poseStep" role="status"></span>
+    <button type="button" id="poseSkip">Пропустить</button>
+    <button type="button" id="poseDone">Готово</button>
+   </div>
+   <div id="poseStage"><canvas id="poseCanvas" tabindex="-1" aria-label="Холст OpenPose" aria-keyshortcuts="Tab"></canvas></div>
+   <div class="poseBar"><small id="poseSize"></small><button type="button" id="poseUndo">↶ Отменить</button>
+    <button type="button" id="poseClean" aria-pressed="false">Только карта</button></div>
+  </div>
+  <div class="posePanel">
+   <label id="poseNameLabel">Название набора<input id="poseName" maxlength="100" placeholder="Например, перед прыжком" autocomplete="off"></label>
+   <div class="poseSection">
+    <label>Распознавание OpenPose<select id="poseDetector"><option value="auto">DWPose</option><option value="sdpose">SDPose Wholebody</option></select></label>
+    <input id="poseFile" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+    <button type="button" id="poseUpload">Загрузить референс</button>
+    <button type="button" id="poseManual" title="Очистить выбранную фигуру и расставить точки по шагам. Отменить можно через Ctrl+Z.">Расставить точки с нуля</button>
+    <button type="button" id="poseDetectAgain" hidden>Распознать заново</button>
+    <small>Перетащите изображение сюда или вставьте через Ctrl+V</small>
+    <label id="poseBlendLabel" hidden>Видимость оригинала<input type="range" min="0" max="100" id="poseBlend" value="50"></label>
+    <label class="checkLine" id="poseDepthLabel" hidden><input type="checkbox" id="poseDepth">Добавить Depth из оригинала</label>
+    <button id="poseBlank" type="button" hidden>Новый пустой холст</button>
+    <label id="poseFormatLabel">Формат холста<select id="poseFormat"><option value="832x1216">832 × 1216</option><option value="768x1344">768 × 1344</option><option value="1024x1024">1024 × 1024</option><option value="1216x832">1216 × 832</option><option value="1344x768">1344 × 768</option></select></label>
+   </div>
+   <div class="poseSection">
+    <div class="poseRow"><strong id="poseFigures">Фигуры</strong><button id="poseAdd" type="button">＋ Фигура</button><button type="button" id="poseRemove" aria-label="Удалить фигуру" title="Удалить фигуру">−</button></div>
+    <div id="posePerson" role="group" aria-labelledby="poseFigures"></div>
+    <template id="poseFigureTemplate">
+     <div class="poseFigure">
+      <button type="button" class="poseSelect"></button>
+      <button type="button" class="poseEye">
+       <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+        <path class="poseSlash" d="M3 3l18 18"/>
+       </svg>
+      </button>
+     </div>
+    </template>
+    <div class="poseRow" id="poseVisibility">
+     <button type="button" id="poseSolo">Только выбранная</button>
+     <button type="button" id="poseShowAll">Показать все</button>
+    </div>
+    <small id="poseHiddenNote" hidden>Скрытые фигуры сохранятся в карте.</small>
+    <div class="poseRow" id="poseScale"><small>Размер фигуры</small><button type="button" id="poseDown">−10%</button><button type="button" id="poseUp">+10%</button></div>
+    <label class="checkLine"><input type="checkbox" id="poseMove">Перемещать всю фигуру</label>
+    <label>Сустав для правки<select id="poseJoint"></select></label>
+    <button type="button" id="poseHide" title="Убрать точку (Delete)" aria-keyshortcuts="Delete">Убрать точку</button>
+    <small id="poseHelp">Щелчок по свободному месту ставит выбранную точку. Tab выбирает следующую. Тяните точку мышью или удерживайте Shift, чтобы двигать всю фигуру.</small>
+    <div class="poseRow" id="poseExtras" hidden><label class="checkLine"><input type="checkbox" id="poseFace" checked>Лицо</label><label class="checkLine"><input type="checkbox" id="poseHands" checked>Кисти</label></div>
+   </div>
+  </div>
+ </div>
+ <div class="between libFoot"><p id="poseMessage" role="status"></p><button id="poseSave" type="button" class="primary">Сохранить в библиотеку</button></div>
+</dialog>
+<dialog id="setSave" aria-labelledby="libSaveTitle">
+<form id="libForm">
+<div class="between"><h2 id="libSaveTitle">Сохранить набор</h2><button type="button" class="libClose" aria-label="Закрыть">✕</button></div>
+<label for="libName">Название набора</label>
+<input id="libName" maxlength="100" placeholder="Например, у окна · вид сбоку" required autocomplete="off">
+<div id="libChoices"></div>
+<p id="libSaveHint"></p><p id="libSaveError" role="alert"></p>
+<div class="libTools"><button type="button" class="libClose">Отмена</button>
+<button type="submit" class="primary" id="libCommit">Сохранить</button></div>
+</form>
+</dialog>
+<dialog id="cnViewer" aria-labelledby="cnFullTitle">
+<div class="between"><b id="cnFullTitle"></b><button type="button" id="cnClose" aria-label="Закрыть">✕</button></div>
+<img id="cnFull" alt="Увеличенный просмотр">
+</dialog>
+<dialog id="plainTransfer" aria-labelledby="transferTitle">
+ <form method="dialog">
+  <h2 id="transferTitle">Перейти в конструктор</h2>
+  <p>Промпт изменился в простом виде. Какой текст оставить?</p>
+  <button value="base"><b>Перенести в «Стиль»</b><small>Текущий текст заменит содержимое всех блоков конструктора.</small></button>
+  <button value="restore"><b>Восстановить блоки</b><small>Вернуть текст до перехода в простой вид и отменить последние правки.</small></button>
+  <button value="cancel" autofocus>Отмена</button>
+ </form>
+</dialog>
+<dialog id="engineDialog" aria-labelledby="engineTitle">
+<div class="engineTitle">
+<h2 id="engineTitle">Настройки</h2>
+<button type="button" id="engineClose" aria-label="Закрыть настройки" title="Закрыть"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+</div>
+<div id="engineTabs" role="tablist" aria-labelledby="engineTitle">
+ <button type="button" role="tab" id="engineGenerationTab" aria-selected="true">Генерация</button>
+ <button type="button" role="tab" id="engineOpenaiTab" aria-selected="false" tabindex="-1">OpenAI</button>
+ <button type="button" role="tab" id="engineMobileTab" aria-selected="false" tabindex="-1">Галерея по Wi-Fi</button>
+ <button type="button" role="tab" id="engineUpdatesTab" aria-selected="false" tabindex="-1">Обновления</button>
+</div>
+<div class="engineBody">
+<div id="engineGeneration" role="tabpanel" aria-labelledby="engineGenerationTab">
+<p id="engineNote" role="status">Подключение к ComfyUI…</p>
+<label for="checkpoint">Модель</label>
+<select id="checkpoint"><option>waiIllustriousSDXL_v170.safetensors</option></select>
+<label for="qualityPrompt">Базовый промпт по умолчанию</label>
+<textarea id="qualityPrompt" rows="3" maxlength="16000" spellcheck="false" aria-describedby="qualityHint" placeholder="masterpiece, best quality, highres"></textarea>
+<p id="qualityHint">Заполняет промпт в новых вкладках обычной генерации, рандомайзера и теста LoRA. В каждой вкладке его можно изменить или удалить.</p>
+<div class="samplingFields">
+<label>Сэмплер<select id="sampler"></select></label>
+<label>Scheduler<select id="scheduler"><option>normal</option></select></label>
+</div>
+<div class="engineActions">
+<p id="engineSaveNote" role="status">Настройки сохраняются автоматически.</p>
+<button id="engineRefresh" type="button"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg>Обновить</button>
+</div>
+</div>
+<div id="openaiKeys" role="tabpanel" aria-labelledby="engineOpenaiTab" hidden>
+ <div class="openaiKeyHeader">
+  <label for="openaiKey">API-ключ OpenAI</label>
+  <small id="openaiKeyStatus" role="status"></small>
+ </div>
+ <div class="openaiKeyRow">
+  <input id="openaiKey" type="password" maxlength="512" autocomplete="off" spellcheck="false"
+   aria-describedby="openaiKeyHint" placeholder="Введите API-ключ">
+  <button type="button" id="openaiSave">Сохранить</button>
+  <button type="button" id="openaiForget" hidden>Удалить</button>
+ </div>
+ <p id="openaiKeyHint">Ключ общий для всех проектов и хранится в зашифрованном виде для текущего пользователя Windows.</p>
+</div>
+<div id="mobileShare" role="tabpanel" aria-labelledby="engineMobileTab" hidden>
+ <p>С телефона можно смотреть и скачивать изображения и видео всех проектов, а также читать промпты.</p>
+ <label id="shareNetwork">Сеть компьютера<select id="shareAddr"></select></label>
+ <div class="between" id="shareSwitch"><span>Разрешить доступ по Wi-Fi</span><button type="button" role="switch" aria-label="Разрешить доступ по Wi-Fi" aria-checked="false" id="shareToggle" disabled></button></div>
+ <div id="shareActive" hidden>
+  <canvas width="222" height="222" id="shareQR" aria-label="QR-код с адресом галереи"></canvas>
+  <div><p>Подключите телефон к той же сети и отсканируйте код или откройте адрес в браузере.</p>
+   <strong id="shareURL"></strong><p>PIN-код</p><output id="sharePIN"></output>
+  </div>
+ </div>
+ <p id="shareError" role="alert"></p>
+ <p>Включайте только в доверенной сети. Соединение по HTTP без шифрования. При выключении доступа все устройства отключатся.</p>
+ <details id="shareHelp" hidden><summary>Телефон не подключается</summary>
+  <p>Проверьте, что телефон подключён к тому же роутеру без гостевого режима и VPN. Если на ПК несколько сетей, выберите адрес домашнего подключения.</p>
+  <p>Если Windows блокирует соединение, проверьте входящие подключения для Backend\python_embeded\python.exe. Галерее нужен только TCP-порт 8080 из домашней подсети. Отключать брандмауэр не нужно.</p>
+ </details>
+</div>
+<div id="engineUpdates" role="tabpanel" aria-labelledby="engineUpdatesTab" hidden></div>
+</div>
+</dialog>
+<dialog id="modelCatalog" aria-labelledby="modelCatalogTitle">
+ <div class="mcTop">
+  <h2 id="modelCatalogTitle" data-mc-icon="hub">Хаб моделей</h2>
+  <div id="mcProviders" role="group" aria-label="Источник моделей">
+   <button type="button" data-service="civitai" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7Z"/><path d="m15 9-3-1.6L8 10v4l4 2.5 3-1.6"/></svg>Civitai</button>
+   <button type="button" data-service="hf" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10v.5m6-.5v.5M9 14q3 4 6 0"/></svg>Hugging Face</button>
+  </div>
+  <button type="button" id="mcKeyToggle" aria-controls="mcAccess" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 8-8 2 2m-5 1 2 2"/></svg>API-ключ</button>
+  <button type="button" id="modelCatalogClose" data-mc-icon="close" aria-label="Закрыть хаб моделей" title="Закрыть хаб моделей"></button>
+ </div>
+ <div id="mcBody">
+  <div id="mcViewport">
+   <div id="mcAccess" class="mcPanel" hidden>
+    <div class="mcRow">
+     <label for="mcToken"><span id="mcKeyName">API-ключ Civitai</span> <small>· необязательно</small></label>
+     <span id="mcKeyStatus" role="status"></span>
+    </div>
+    <div class="mcRow">
+     <input type="password" id="mcToken" placeholder="Введите API-ключ" maxlength="512" autocomplete="off" spellcheck="false">
+     <button type="button" id="mcSaveKey">Сохранить ключ</button>
+     <button type="button" id="mcForget" hidden>Удалить ключ</button>
+    </div>
+    <button id="mcEnv" type="button" hidden></button>
+   </div>
+   <div class="mcToolbar">
+    <div class="mcSearchRow" role="search">
+     <div class="mcFind">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+      <input type="search" id="mcQuery" aria-label="Поиск моделей" placeholder="Название модели, @автор или #тег" maxlength="200" autocomplete="off">
+      <button type="button" class="primary" id="mcSearch">Найти</button>
+     </div>
+     <button type="button" id="mcFilterToggle" data-mc-icon="sliders" aria-controls="mcFilters" aria-expanded="false">Фильтры<span id="mcFilterCount" hidden></span></button>
+    </div>
+    <div id="mcFilters" class="mcPanel" hidden>
+     <label><span id="mcPeriodLabel">Период</span><select id="mcPeriod">
+     <option value="AllTime">За всё время</option><option value="Year">За год</option>
+     <option value="Month">За месяц</option><option value="Week">За неделю</option><option value="Day">За сутки</option>
+    </select></label>
+    <label>Базовая модель<select id="mcBaseFilter">
+     <option value="">Все базовые модели</option><option>Illustrious</option><option>SDXL 1.0</option>
+     <option>Pony</option><option>NoobAI</option><option>SD 1.5</option><option>SD 3.5</option><option>Flux.1 D</option>
+    </select></label>
+    <label>Формат файла<select id="mcFormat">
+     <option value="">Все форматы файлов</option>
+     <option>SafeTensor</option><option>PickleTensor</option><option>GGUF</option>
+     <option>Diffusers</option><option>Core ML</option><option>ONNX</option>
+     <option value="Other">Другие</option>
+    </select></label>
+     <label class="mcSwitch"><input id="mcNsfw" type="checkbox">NSFW</label>
+     <button type="button" id="mcReset" data-mc-icon="undo">Сбросить</button>
+    </div>
+    <div class="mcTools">
+     <div id="mcKind" role="group" aria-label="Тип модели">
+      <button type="button" value="all" aria-pressed="true">Все</button>
+      <button type="button" value="checkpoint" aria-pressed="false">Чекпоинты</button>
+      <button type="button" value="lora" aria-pressed="false">LoRA</button>
+     </div>
+     <span id="mcMatches" role="status"></span>
+     <div class="mcDisplay">
+      <label class="mcSort">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h11M3 11h8M3 16h5M18 5v14m-3-3 3 3 3-3"/></svg>
+       <select id="mcSort" aria-label="Сортировка">
+        <option value="downloads">По скачиваниям</option><option value="rating">По рейтингу</option><option value="recent">Сначала новые</option>
+       </select>
+      </label>
+      <label class="mcDensity" title="Столбцов в ряду">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
+       <input type="range" id="mcColumns" aria-label="Столбцов в ряду" min="1" max="8" value="5">
+       <output id="mcCount" for="mcColumns">5</output>
+      </label>
+     </div>
+    </div>
+   </div>
+   <div id="mcList" role="region" aria-label="Модели"></div>
+   <div id="mcTail"><span id="mcLoading" role="status"></span><button type="button" id="mcMore" hidden>Показать ещё</button></div>
+  </div>
+  <div id="mcGrip" class="widthGrip" hidden tabindex="0" role="separator" aria-controls="mcDetails" aria-orientation="vertical"
+       aria-label="Ширина панели установки. Изменить стрелками влево и вправо" aria-valuemin="330"
+       title="Потяните или нажмите ← →. Двойной щелчок или Home — исходная ширина."></div>
+  <aside id="mcDetails" hidden aria-labelledby="mcName">
+   <div class="mcRow mcDetailsTop">
+    <strong>Установка модели</strong>
+    <button type="button" id="mcWiden" aria-controls="mcDetails" aria-label="Расширить панель"></button>
+    <button type="button" id="mcBack" data-mc-icon="close" aria-label="Закрыть сведения" title="Закрыть сведения"></button>
+   </div>
+   <div class="mcIdentity">
+    <div id="mcPreview"></div>
+    <div><h3 id="mcName"></h3><div id="mcAuthor"></div></div>
+   </div>
+   <div id="mcHint" role="status"></div>
+   <div id="mcFile" hidden>
+    <label for="mcVersion">Версия и файл</label>
+    <select id="mcVersion"></select>
+    <section id="mcGallery" aria-labelledby="mcGalleryTitle" aria-roledescription="карусель" hidden>
+     <div class="mcRow"><strong id="mcGalleryTitle"></strong><span id="mcPosition" role="status"></span></div>
+     <div class="mcStage">
+      <button type="button" class="mcArrow" data-step="-1" data-mc-icon="left" aria-label="Предыдущий пример"></button>
+      <button type="button" class="mcArrow" data-step="1" data-mc-icon="right" aria-label="Следующий пример"></button>
+      <button type="button" id="mcZoom" data-mc-icon="expand" aria-label="Увеличить пример" aria-haspopup="dialog"><span class="mcSlide"></span></button>
+     </div>
+     <div id="mcThumbs" role="group" aria-label="Выбрать пример"></div>
+    </section>
+    <div id="mcFileName"></div>
+    <dl class="mcStats">
+     <div><dt>Размер</dt><dd id="mcSize"></dd></div>
+     <div><dt>Формат</dt><dd id="mcFileFormat"></dd></div>
+     <div><dt>Базовая модель</dt><dd id="mcBase"></dd></div>
+    </dl>
+    <div id="mcTags" hidden>
+     <div class="mcRow"><strong>Слова активации</strong><button type="button" id="mcCopy" data-mc-icon="copy" aria-label="Скопировать слова активации" title="Скопировать слова активации"></button></div>
+     <p></p>
+    </div>
+    <label id="mcLoraTarget" hidden>Назначение LoRA<select id="mcLoraMode">
+     <option value="image">Изображения</option><option value="video">Видео</option>
+    </select></label>
+    <div id="mcDestination" data-mc-icon="folder"><span></span></div>
+    <small id="mcFileNote"></small>
+    <div class="mcInstall"><button id="mcDownload" class="primary" type="button"></button></div>
+   </div>
+  </aside>
+ </div>
+ <div id="mcTransfer" hidden>
+  <div id="mcProgress"><div id="mcStatus" role="status"></div><progress aria-label="Загрузка модели" hidden></progress></div>
+  <button type="button" id="mcCancel" hidden>Отменить</button>
+ </div>
+ <dialog id="mcViewer" aria-labelledby="mcViewerTitle" closedby="any">
+  <div class="mcRow">
+   <h1 id="mcViewerTitle"></h1><span id="mcViewerPosition" role="status"></span>
+   <button type="button" id="mcViewerClose" data-mc-icon="close" aria-label="Закрыть просмотр" title="Закрыть (Esc)" autofocus></button>
+  </div>
+  <div class="mcStage">
+   <button type="button" class="mcArrow" data-step="-1" data-mc-icon="left" aria-label="Предыдущий пример"></button>
+   <button type="button" class="mcArrow" data-step="1" data-mc-icon="right" aria-label="Следующий пример"></button>
+   <button type="button" id="mcZoomOut" aria-label="Закрыть просмотр"><span class="mcSlide"></span></button>
+  </div>
+ </dialog>
+</dialog>
+<dialog id="labDialog" aria-labelledby="labFullTitle">
+<div class="between"><h2 id="labFullTitle">Сравнение LoRA</h2>
+<div class="row"><label for="labColumns">В ряд</label>
+<select id="labColumns"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+<button type="button" id="labClose" aria-label="Закрыть сравнение" title="Закрыть (Esc)">×</button></div></div>
+<div class="labGrid" id="labLarge"></div>
+</dialog>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="icon-lab" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M8 13h8"/></symbol>
+<symbol id="icon-repeat" viewBox="0 0 24 24"><path d="M4 10V4m0 6h6M4 10a8 8 0 1 1 1 7"/></symbol>
+<symbol id="icon-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.4 7 1-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-1Z"/></symbol>
+<symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></symbol>
+<symbol id="icon-restore" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8.5 8.5 0 1 1 2 7"/></symbol>
+<symbol id="icon-grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+<symbol id="icon-info" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 8h10M7 12h10M7 16h6"/></symbol>
+<symbol id="icon-film" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M8 6v12M16 6v12"/></symbol>
+</svg>
+<dialog id="gallery" aria-labelledby="galleryTitle">
+<div class="galleryHead">
+<div class="between"><h1 id="galleryTitle">Галерея</h1>
+<div id="galleryModes" role="group" aria-label="Раздел галереи">
+<button type="button" data-mode="all" aria-pressed="true">Все кадры</button>
+<button type="button" data-mode="favorites" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-star"/></svg>Избранное</button>
+<button type="button" data-mode="trash" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-trash"/></svg>Корзина</button>
+</div>
+<div class="row">
+<button id="upscalePage" type="button" hidden>Выбрать страницу</button>
+<button id="galleryUpscale" type="button" aria-controls="galleryGrid">Upscale</button>
+<button id="cancelSelection" type="button" hidden>Отмена</button>
+<button id="reloadGallery" type="button">Обновить</button>
+<button type="button" id="closeGallery" autofocus>Закрыть</button></div></div>
+<div class="galleryTools">
+<button id="emptyTrash" type="button" class="danger" hidden disabled title="Очистить корзину текущего проекта">Удалить всё навсегда</button>
+</div></div>
+<div id="galleryGrid"></div>
+<div id="galleryFooter">
+<p id="galleryStatus" role="status"></p>
+<nav id="galleryPager" aria-label="Страницы галереи">
+<button id="pageBack" type="button" aria-label="Предыдущая страница"><svg class="glyph g-left" aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+<span id="galleryPage" role="status"></span>
+<button id="pageNext" type="button" aria-label="Следующая страница"><svg class="glyph g-right" aria-hidden="true" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button>
+</nav>
+</div>
+</dialog>
+<dialog id="upscaleDialog" aria-labelledby="upscaleTitle">
+<form id="upscaleForm">
+<div class="upscaleHead">
+<img id="upscaleImage" alt="Исходный кадр">
+<div><h2 id="upscaleTitle">Upscale</h2><p id="upscaleCaption"></p>
+<div id="upscaleBrowse" hidden>
+<button type="button" id="upscalePrev" aria-label="Предыдущий кадр">‹</button>
+<span id="upscalePosition"></span>
+<button type="button" id="upscaleNext" aria-label="Следующий кадр">›</button>
+</div></div>
+</div>
+<fieldset>
+<div class="upscaleGrid">
+<label>Масштаб<input id="upscale-scale" type="number" min="1.01" max="4" step="any" required></label>
+<label>Denoise<input id="upscale-denoise" type="number" min="0.01" max="1" step="any" required></label>
+<label>Шаги<input id="upscale-refine" type="number" min="1" max="100" placeholder="По умолчанию"></label>
+</div>
+<label for="upscale-upscaler">Апскейлер</label>
+<select id="upscale-upscaler">
+<option value="latent">Latent · bislerp</option>
+<option value="latent-nearest">Latent · nearest-exact</option>
+<option value="bicubic">Bicubic</option>
+<option value="lanczos">Lanczos</option>
+</select>
+<p id="upscaleSize"></p>
+</fieldset>
+<div id="upscaleLoras"><details class="loraPanel"><summary>LoRA для Upscale<span></span></summary></details></div>
+<p id="upscaleHint">Увеличенная копия появится в галерее. Оригинал сохранится.</p>
+<p id="upscaleError" role="alert" class="danger"></p>
+<div class="row"><button id="cancelUpscale" type="button">Отмена</button>
+<button id="runUpscale" type="submit" class="primary">Запустить Upscale</button></div>
+</form></dialog>
+<dialog id="detail" aria-labelledby="detailTitle">
+<h1 id="detailTitle" class="srOnly">Просмотр кадра</h1>
+<div id="viewerBar">
+<button id="closeDetail" type="button" aria-label="К галерее" title="К галерее (Esc)"><svg aria-hidden="true"><use href="#icon-grid"/></svg><span>К галерее</span></button>
+<span id="framePosition" role="status"></span>
+<div class="zoomSlot">
+<div id="zoomTools" role="group" aria-label="Масштаб изображения">
+<button id="zoomOut" type="button" aria-label="Уменьшить" title="Уменьшить (−)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
+<button id="zoomReset" type="button" aria-label="Вписать в окно" title="Вписать в окно (0)">100%</button>
+<button id="zoomIn" type="button" aria-label="Увеличить" title="Увеличить (+)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12M10 4v12"/></svg></button>
+</div></div>
+<div id="viewerTools">
+<div id="frameActions"></div>
+<button id="toggleStrip" type="button" aria-expanded="true" aria-controls="filmstrip" aria-label="Лента" title="Лента миниатюр"><svg aria-hidden="true"><use href="#icon-film"/></svg><span class="optionalLabel">Лента</span></button>
+<button id="togglePrompt" type="button" aria-expanded="false" aria-controls="frameInfo" aria-label="Промпт" title="Промпт и параметры (I)"><svg aria-hidden="true"><use href="#icon-info"/></svg><span class="optionalLabel">Промпт</span></button>
+<button id="closeImage" type="button" autofocus aria-label="Закрыть изображение" title="Закрыть изображение и вернуться в галерею (Esc)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+</div></div>
+<div id="detailBody">
+<div id="stage">
+<div id="frameViewer"><button type="button" id="frameSurface" aria-label="Увеличить изображение">
+<img id="fullFrame" draggable="false" alt="Выбранный кадр">
+</button></div>
+<button class="stepFrame" id="frameBack" type="button" aria-label="Предыдущий кадр" aria-keyshortcuts="ArrowLeft"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button class="stepFrame" id="frameNext" type="button" aria-label="Следующий кадр" aria-keyshortcuts="ArrowRight"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+<div id="frameHint" role="status"></div>
+</div>
+<aside id="frameInfo" aria-label="Данные кадра" hidden>
+<div class="between"><h2>Промпт</h2><button id="copyPrompt" type="button">Копировать</button>
+<button id="hidePrompt" type="button" aria-label="Скрыть промпт"><svg class="glyph g-x" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></div>
+<div id="frameMeta"></div><p id="frameSeries"></p>
+<div id="framePrompt" class="gap"></div>
+<div id="frameLoras"></div>
+<p class="shortcuts"><kbd>←</kbd> <kbd>→</kbd> Листать кадры<br><kbd>F</kbd> Избранное · <kbd>Del</kbd> В корзину<br><kbd>+</kbd> <kbd>−</kbd> Масштаб · <kbd>0</kbd> Вписать<br><kbd>I</kbd> Промпт · <kbd>Esc</kbd> К галерее</p>
+</aside>
+</div>
+<nav id="filmstrip" aria-label="Соседние кадры"></nav>
+</dialog>
+<div id="undoBar" class="undoBar" hidden><span id="undoText" role="status"></span><button type="button" id="undoTrash">Отменить</button></div>
+<script>EDITOR_JS</script></html>

@@ -1,0 +1,18 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Genesect",
+  "version": "0.2.4",
+  "identifier": "local.genesect.studio",
+  "build": {
+    "beforeBuildCommand": "npm run assets",
+    "frontendDist": "../shell"
+  },
+  "app": {
+    "windows": [],
+    "security": { "capabilities": [] }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
+}

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Manaphy">
+<defs>
+ <linearGradient id="sea" x1=".2" y1="0" x2=".64" y2=".92">
+  <stop stop-color="#93f6ff"/><stop offset=".44" stop-color="#38d6fc"/><stop offset="1" stop-color="#1194e8"/>
+ </linearGradient>
+ <linearGradient id="pearl" x1=".4" y1="0" x2=".55" y2="1">
+  <stop stop-color="#bdfaff"/><stop offset=".37" stop-color="#54e9ff"/><stop offset=".56" stop-color="#2bcfff"/><stop offset=".57" stop-color="#149be7"/><stop offset="1" stop-color="#1650a6"/>
+ </linearGradient>
+ <linearGradient id="iris" x1=".2" y1=".1" x2=".49" y2="1">
+  <stop stop-color="#150f1b"/><stop offset=".62" stop-color="#152146"/><stop offset=".63" stop-color="#22539c"/><stop offset="1" stop-color="#57dfff"/>
+ </linearGradient>
+ <g id="tip">
+  <circle r="19" fill="url(#pearl)"/>
+  <path d="M-15 0Q-12-15 4-15Q-7-11-15 0" fill="#fff" stroke="none"/>
+ </g>
+</defs>
+<g stroke="#150f1b" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+ <path fill="url(#sea)" d="M68 79Q78-2 147 19L142 30Q95 18 89 80Z"/>
+ <use href="#tip" x="151" y="25"/>
+ <path fill="url(#sea)" d="M112 73Q192 15 231 75L221 81Q187 43 135 83Z"/>
+ <path fill="#d9ffff" stroke="none" d="M148 55Q189 34 216 62Q188 41 148 55"/>
+ <use href="#tip" x="231" y="79"/>
+
+ <path fill="url(#sea)" d="M76 199Q68 221 74 238Q87 244 115 219L139 244Q181 240 193 197Q212 198 248 145Q253 119 189 142Z"/>
+ <path fill="#1265bd" stroke="none" d="M76 235L82 212L206 147L189 173L220 172Q204 192 191 194Q179 235 140 241L129 229L157 222L148 204L111 218L113 212Z"/>
+ <path fill="#b3f9ff" stroke="none" d="M212 140Q238 131 244 138L222 150L233 140Z"/>
+ <path fill="#f53753" stroke-width="5" d="M129 215L144 192L169 195L167 211L148 226L135 224Z"/>
+ <path fill="#ffb5c5" stroke="none" d="M134 214L147 197L163 198L147 203Z"/>
+ <path fill="#a02040" stroke="none" d="M144 222L164 200L164 210L147 223Z"/>
+ <circle cx="142" cy="234" r="4" fill="#ffe371" stroke="none"/>
+
+ <path fill="url(#sea)" d="M104 48C90 68 51 71 24 116C1 153-2 197 38 214Q78 231 149 202C200 181 222 139 185 93C160 63 125 69 104 48Z"/>
+ <path fill="#1168bf" stroke="none" d="M24 201Q59 221 113 198L138 179L158 173L181 143L185 153Q201 126 176 88C222 134 194 181 148 199Q67 232 24 201Z"/>
+ <path fill="#a2f6ff" stroke="none" d="M16 143Q26 94 87 69L104 55L116 64Q46 83 16 143"/>
+ <path fill="#f3ffff" stroke="none" d="M31 117Q53 86 91 73L65 91L70 85Z"/>
+ <path fill="#eaffff" stroke="none" d="M123 67Q155 75 172 91L145 77Z"/>
+
+ <g fill="#ffdf53" stroke-width="4">
+  <path d="M17 185Q11 167 26 150Q41 137 44 159C48 190 24 206 17 185Z"/>
+  <path d="M88 151C98 116 147 103 146 136L141 151C137 177 111 188 95 176Q84 167 88 151Z"/>
+  <circle cx="32" cy="137" r="6"/><circle cx="39" cy="121" r="4"/>
+  <circle cx="125" cy="104" r="8"/><circle cx="116" cy="84" r="5"/>
+ </g>
+ <g stroke="none">
+  <path fill="url(#iris)" d="M20 183Q19 163 36 151C47 151 42 184 29 190Q22 193 20 183Z"/>
+  <path fill="url(#iris)" d="M90 154C96 129 123 113 129 137C136 168 106 187 93 170Q88 164 90 154Z"/>
+  <path fill="#9ff6ff" d="M100 173Q116 171 126 154Q117 178 100 173Z"/>
+  <g fill="#fff">
+   <ellipse cx="32" cy="164" rx="4" ry="7" transform="rotate(25 32 164)"/>
+   <ellipse cx="105" cy="143" rx="8" ry="11" transform="rotate(33 105 143)"/>
+   <circle cx="119" cy="156" r="3.5"/>
+  </g>
+  <path fill="#150f1b" d="M46 187Q61 192 79 179Q68 198 53 193Z"/>
+ </g>
+</g>
+</svg>

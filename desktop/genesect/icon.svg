@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256" role="img" aria-label="Shiny Genesect">
+<defs>
+ <linearGradient id="red" x1="0" x2=".42" y1="0" y2="1"><stop stop-color="#ff8081"/><stop offset=".46" stop-color="#ff4d55"/><stop offset="1" stop-color="#c61f3b"/></linearGradient>
+ <linearGradient id="shell" x1=".2" y1="0" x2=".85" y2=".8"><stop stop-color="#ff8781"/><stop offset=".45" stop-color="#ff4b53"/><stop offset="1" stop-color="#d72a44"/></linearGradient>
+ <linearGradient id="silver" x1=".5" x2=".55" y1="0" y2="1"><stop stop-color="#ffb5c5"/><stop offset=".34" stop-color="#fff5f5"/><stop offset=".57" stop-color="#fff"/><stop offset=".58" stop-color="#edb1bd"/><stop offset="1" stop-color="#a34960"/></linearGradient>
+</defs>
+<g stroke="#150f1b" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+ <path fill="#992039" d="M136 68 180 52 228 68 251 98 239 138 201 141 193 187 155 223 107 203 120 127Z"/>
+ <path fill="#ffb756" d="m161 51-3-24 47 7 6 36Z"/>
+ <path fill="#fbe39c" stroke="none" d="m163 32 37 6-29 1-3 13Z"/>
+ <path fill="url(#red)" d="m117 23 43 7 28 20 33 8 30 40-57-11-18 29-78-31Z"/>
+ <path fill="#272332" d="m192 101 54 7-8 22-57-3Z"/>
+ <path fill="#fc6871" stroke="none" d="M189 57 219 61 241 90 212 68Z"/>
+ <path fill="#c03046" d="M45 31Q92 17 130 23L169 37 193 66 172 139 133 116 122 90 59 76Z"/>
+ <path fill="url(#red)" stroke="none" d="M97 29 129 26 167 40 186 63 138 53Z"/>
+ <path fill="#201725" stroke="none" d="M147 48 169 53 179 69 159 63Z"/>
+ <path fill="url(#silver)" d="M43 32Q82 20 119 23 137 34 139 58 116 82 90 86L33 73Z"/>
+ <path fill="#241929" stroke-width="3" d="M44 40Q56 42 60 59L39 66Z"/>
+ <path fill="#fff" stroke="none" d="M55 35Q83 26 116 27L122 33Z"/>
+ <path fill="#c9344a" d="M85 94Q135 71 166 105L195 131 186 193 148 228 108 213 70 170Z"/>
+ <path fill="#14111b" stroke="none" d="M91 96Q127 81 149 93L165 103 174 114L171 158 89 146Z"/>
+ <path fill="#ed4757" d="M194 135Q213 129 219 157 226 185 202 203 178 215 167 190 156 162 194 135Z"/>
+ <path fill="url(#silver)" stroke="none" d="M198 143Q212 138 215 158 218 179 201 191 186 198 181 182 176 163 198 143Z"/>
+ <path fill="#9d2039" d="M16 196Q23 148 72 119L167 119 171 162Q148 215 55 232L15 217Z"/>
+ <path fill="#faf2f4" stroke-width="4" d="M12 209 23 218Q73 215 113 190L86 185Z"/>
+ <path fill="url(#shell)" d="M7 210 11 181Q17 156 50 138 56 105 93 91 127 105 151 110 169 115 175 139L151 165 104 192 44 208 16 213Z"/>
+ <path fill="#ff8583" stroke="none" d="M15 195Q11 171 50 142L91 126 36 165Z"/>
+ <path fill="#fe9890" stroke="none" d="M55 135Q64 105 93 95L109 101Q74 104 55 135Z"/>
+ <path fill="#ac1c38" stroke="none" d="m142 127 27 15-21 22-40 23-19 6Z"/>
+ <path fill="#3c1826" stroke="none" d="M92 138 116 126Q112 136 92 138Z"/>
+ <path fill="#ff9491" stroke="none" d="M23 201 84 179 73 196 21 208Z"/>
+ <path fill="#ffe2e6" stroke-width="5" d="M71 198Q79 163 140 139 134 184 90 196Z"/>
+ <path fill="#fff" stroke="none" d="M80 191Q92 164 134 146L123 165Q109 182 80 191Z"/>
+ <path stroke="#e89caa" stroke-width="3" fill="none" d="m102 179 10-7"/>
+</g></svg>

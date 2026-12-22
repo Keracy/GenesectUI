@@ -1,0 +1,55 @@
+:root{color-scheme:dark;--bg:#141416;--surface:#222225;--border:#38383e;--accent:#fa9091;--sub:#b5b4bc;color:#faf8fa;background:var(--bg);font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p,dl,dd{margin:0}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+body:has(dialog[open]){overflow:hidden}
+button,a,input,select{font:inherit;color:inherit;cursor:pointer;border:none;background:none;border-radius:9px;min-height:44px;padding:0 10px;touch-action:manipulation}
+button,a,.row{display:flex;align-items:center}
+button,a{justify-content:center;min-width:44px}
+button:active,a:active{background:#ffffff14}
+button:disabled{opacity:.3}
+button:focus-visible,a:focus-visible,input:focus,select:focus{outline:2px solid var(--accent)}
+svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.icons{position:absolute;width:0;height:0}
+h1{font-size:22px;letter-spacing:-.6px}
+h2{font-size:17px}
+p{color:var(--sub)}
+#gate{display:grid;place-items:center;min-height:96vh;min-height:96dvh;padding:20px}
+#login{width:min(100%,328px);text-align:center}
+#login h1{margin:14px 0 6px;font-size:26px}
+#login p{padding:0 8px}
+#pin{width:100%;margin:24px 0 12px;letter-spacing:.33em;text-indent:.33em;font:600 26px/2 ui-monospace,monospace;text-align:center;border:1px solid var(--border);background:var(--surface);cursor:text}
+#submit{width:100%;background:var(--accent);color:#341315;font-weight:650;min-height:48px}
+#loginError,#offline{color:var(--accent);text-align:center;min-height:40px;margin-top:12px}
+#library{max-width:1250px;margin:auto}
+header{position:sticky;top:0;background:var(--bg);padding:10px 14px 0;z-index:1}
+header h1{margin-left:9px}
+#logout,#hide,#details,#count{margin-left:auto}
+#logout{margin-right:-8px;color:var(--sub)}
+#project{width:100%;font-size:16px;background:var(--surface);border:1px solid var(--border);margin:9px 0 3px;text-overflow:ellipsis}
+nav{gap:20px}
+nav button{padding:0;font-weight:600;position:relative;color:var(--sub)}
+nav button[aria-pressed=true]{color:inherit}
+nav button[aria-pressed=true]::after{content:'';position:absolute;inset:auto 0 0;background:var(--accent);height:2px}
+#count,#date,#position{font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(98px,29vw,190px),1fr));gap:4px;padding:4px}
+#grid button{width:100%;padding:0;border-radius:4px;aspect-ratio:4/5;overflow:hidden;background:var(--surface);position:relative;content-visibility:auto}
+#grid img,#grid video{width:100%;height:100%;object-fit:cover;pointer-events:none}
+#grid video+span{position:absolute;left:8px;bottom:8px;background:#000a;border-radius:6px;padding:2px 6px;font-size:12px}
+#empty{text-align:center;padding:15vh 16px}
+dialog{background:var(--surface);border:none;color:inherit;padding:0}
+dialog::backdrop{background:#000a}
+#viewer[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;inset:0;max-width:none;max-height:none;width:100%;height:100%;background:#09090a;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#viewer .row{padding:5px 8px}
+#next svg{transform:rotate(180deg)}
+#stage{min-height:0;overflow:hidden;position:relative;display:grid;place-items:center}
+#stage img,#stage video{position:absolute;width:100%;height:100%;object-fit:contain}
+#stage img{touch-action:none;user-select:none;-webkit-user-drag:none}
+footer{justify-content:space-between}
+#sheet{margin:auto auto 0;border-radius:18px 18px 0 0;width:min(100%,620px);max-width:100%;max-height:80%;overscroll-behavior:contain;padding:0 20px max(22px,env(safe-area-inset-bottom));overflow-wrap:anywhere}
+#sheet .row{position:sticky;top:0;background:var(--surface);padding:7px 0}
+#params{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;padding:4px 0 16px;border-bottom:1px solid var(--border);margin-bottom:16px}
+dt{color:var(--sub)}
+dd{text-align:right}
+#prompt{margin-top:8px;white-space:pre-wrap;user-select:text}

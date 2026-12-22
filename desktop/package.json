@@ -1,0 +1,15 @@
+{
+  "name": "genesect-desktop",
+  "version": "0.2.4",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev --no-dev-server",
+    "build": "tauri build --no-bundle",
+    "assets": "node assets.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0",
+    "vite": "^7.3.0"
+  }
+}

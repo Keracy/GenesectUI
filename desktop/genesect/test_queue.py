@@ -1,0 +1,467 @@
+"""Isolated queue tests. No ComfyUI server or project data required."""
+import struct
+import zlib
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import genesect_server as app
+from comfy_backend import render as real_render
+
+
+class QueueTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.calls = []
+        self.gate = threading.Event()
+        self.gate.set()
+        for target, name, value in [
+            (app, "ROOT", Path(temp.name)),
+            (app, "STATE", dict(busy=False, done=0, total=0)),
+            (app, "TASK", {}), (app, "WAITING", []), (app, "RESULTS", {}),
+            (app, "QUEUE", dict(hold=False, error="")),
+            (app, "plan", []), (app, "last_image", None), (app, "folder", None),
+            (app.comfy, "choices", lambda *_: ["euler_ancestral", "second"]),
+            (app.comfy, "render", self.fake_render),
+            (app.video, "render", self.fake_video),
+            (app.video, "catalog", lambda: {"ltx2b": {"missing": [], "label": "test"}}),
+        ]:
+            mock = patch.object(target, name, value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def tearDown(self):
+        self.gate.set()
+        self.wait_idle()
+
+    def fake_render(self, data, progress, **kwargs):
+        self.gate.wait(3)
+        self.calls.append((data["prompt"], data["sampler"]))
+        if data["prompt"] == "error":
+            raise ValueError("renderer offline")
+        return b"temporary test result", None
+
+    def fake_video(self, params, raw, progress):
+        self.calls.append((params["prompt"], params["profile"]))
+        return app.ROOT / "test.mp4"
+
+    def wait_idle(self):
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            with app.LOCK:
+                if not app.task_running():
+                    return
+            time.sleep(.01)
+        self.fail("queue stalled")
+
+    def submit(self, prompt, **kwargs):
+        data = dict(w=1024, h=1024, prompt=prompt, tab_id=prompt, sampler="euler_ancestral")
+        return app.command("/manual/start", {**data, **kwargs})
+
+    def test_default_prompt_does_not_change_submissions_or_repeats(self):
+        app.command("/layout/preferences", dict(changes={"qualityPrompt": "  best quality, highres, "}))
+        self.submit("garden", tab_id="manual", negative="blur", prompt_parts=["", "", "garden"])
+        self.wait_idle()
+        frame = app.command("/studio/frames", dict(tab_id="manual"))["frames"][0]
+        self.assertEqual(app.gallery_details(frame)["prompt"], "garden\nNegative prompt: blur")
+        recipe = app.frame_recipe(frame)
+        self.assertEqual(recipe["prompt"], "garden")
+        self.assertEqual(recipe["negative"], "blur")
+        self.submit(recipe["prompt"])
+        self.wait_idle()
+        app.command("/layout/preferences", dict(changes={"qualityPrompt": "new tags"}))
+        self.submit(recipe["prompt"])
+        self.wait_idle()
+        self.submit("new tags, garden")
+        self.wait_idle()
+        app.command("/layout/preferences", dict(changes={"qualityPrompt": ""}))
+        self.submit(recipe["prompt"])
+        self.wait_idle()
+        self.assertEqual([prompt for prompt, _ in self.calls],
+                         ["garden"] * 3 + ["new tags, garden", "garden"])
+
+    def test_default_prompt_is_not_a_hidden_prefix_for_randomizer_lab_and_video(self):
+        app.command("/layout/preferences", dict(changes={"qualityPrompt": "highres"}))
+        self.assertEqual(app.command("/preview", dict(template="sky"))["samples"], ["sky"] * 3)
+        app.command("/queue/hold", dict(hold=True))
+        app.command("/start", dict(template="sky", count=2, w=1024, h=1024, sampler="second"))
+        app.command("/lab/start", dict(w=1024, h=1024, prompt="lab", sampler="second", seed=17,
+                                       variants=[[], [dict(id="adapter", weight="0.5", trigger="ink")]]))
+        app.command("/video/start", dict(mode="text", profile="ltx2b", size="768x512",
+                                         frames=9, fps=8, prompt="waves"))
+        app.command("/layout/preferences", dict(changes={"qualityPrompt": "different"}))
+        app.command("/queue/hold", dict(hold=False))
+        self.wait_idle()
+        self.assertEqual([prompt for prompt, _ in self.calls],
+                         ["sky"] * 2 + ["lab", "lab, ink", "waves"])
+
+    def test_quality_tags_cover_both_passes_and_validate_before_queueing(self):
+        options = dict(mode="upscale", scale=1.5, denoise=.35, quality_prompt="highres")
+        with self.assertRaisesRegex(ValueError, "16 000"):
+            self.submit("x" * 16000, refine_prompt="detail", **options)
+        with self.assertRaisesRegex(ValueError, "16 000"):
+            self.submit("garden", refine_prompt="x" * 16000, **options)
+        self.assertFalse(self.calls)
+        with patch.object(app, "verify_upscale"):
+            self.submit("garden", refine_prompt="detail", **options)
+            self.wait_idle()
+        self.assertEqual([prompt for prompt, _ in self.calls], ["highres, garden", "highres, detail"])
+
+    def test_randomizer_processing_and_first_seed(self):
+        data = dict(template="sky", w=1216, h=1024, count=3, sampler="second", seed="0",
+                    steps=23, guidance="4.25", scale=1.5, denoise=.32, refine=12)
+        for mode in ("base", "hires", "upscale"):
+            with self.subTest(mode=mode):
+                job = app.prepare_job("/start", dict(data, mode=mode, pause_after=1))
+                self.assertIsNone(job["limit"])
+                queue = job["data"]
+                manual = app.manual_queue(dict(data, prompt="sky", mode=mode))
+                self.assertEqual(queue["options"], manual["options"])
+                seeds = [row["seed"] for row in queue["images"]]
+                self.assertEqual(seeds[0], 0)
+                self.assertEqual(len(set(seeds)), 3)
+        self.assertIn("hires", app.prepare_job("/start", dict(data, enabled=True))["data"]["options"])
+        for seed in (-1, 4294967296, "1.5"):
+            with self.assertRaisesRegex(ValueError, "Seed"):
+                app.prepare_job("/start", dict(data, seed=seed))
+        with self.assertRaisesRegex(ValueError, "Denoise"):
+            app.prepare_job("/start", dict(data, mode="upscale", denoise=0))
+
+    def test_randomizer_separate_pass_preserves_scene_and_series_on_resume(self):
+        data = dict(template="sky", w=1216, h=1024, count=2, seed="4294967295", single=True,
+                    sampler="second", mode="upscale", scale=1.5, denoise=.32, refine=12,
+                    characters_cards=[dict(name="Nora", base="archer", full="archer")],
+                    scenes=[dict(count=1, prompt="garden", guidance="3.5")],
+                    size_pool=dict(enabled=True, formats=[dict(enabled=True,w=768,h=1024)]),
+                    global_loras=[dict(id="base", weight=".7", chance="100"),
+                                  dict(id="off", weight=".4", chance="0")], randomize_loras=True,
+                    hires_loras=[dict(id="detail", weight=".5", trigger="ink")],
+                    replace_loras=True, refine_prompt="fine lines")
+        with patch.object(app, "verify_upscale"):
+            job = app.command("/start", data)["task"]["accepted"]
+            self.wait_idle()
+            self.assertEqual(app.STATE["done"], 1)
+            self.assertEqual(len(self.calls), 2)
+            self.assertIn("garden", self.calls[0][0])
+            self.assertEqual(self.calls[1][0], "fine lines")
+            for row in app.plan:
+                self.assertEqual(row["size"], "768x1024")
+                self.assertEqual(row["guidance"], 3.5)
+                self.assertEqual(row["first_pass"]["loras"], [dict(id="base", weight=.7)])
+                self.assertEqual(row["loras"], [dict(id="detail", weight=.5)])
+            draft = app.draft_from_series(app.folder.name)
+            self.assertEqual(draft["batchMode"], "upscale")
+            self.assertEqual(draft["seed"], "4294967295")
+            self.assertEqual(draft["batchOverride"], "fine lines")
+            self.assertTrue(draft["batchReplace"])
+            app.command("/queue/resume", job)
+            self.wait_idle()
+            self.assertEqual(app.STATE["done"], 2)
+            self.assertEqual(len(self.calls), 4)
+
+    def test_randomizer_project_migrates_old_upscale_switch(self):
+        for enabled, mode in [(False, "base"), (True, "hires")]:
+            form = app.project_form(dict(scenes=[], enabled=enabled, pauseAfter="3"))
+            self.assertEqual(form["batchMode"], mode)
+            self.assertNotIn("pauseAfter", form)
+        form = dict(scenes=[], batchMode="upscale", seed="0", batchReplace=True, batchOverride="detail")
+        project = app.command("/project/save", dict(name="Series", form=form))
+        saved = app.read_project(project["id"])["form"]
+        for key, value in form.items():
+            self.assertEqual(saved[key], value)
+
+    def test_gallery_upscale_uses_current_quality_tags_once(self):
+        header = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 512, 512)
+        with patch.object(app.comfy, "render", return_value=(header, b"saved")):
+            self.submit("garden", tab_id="quality", quality_prompt="old tags", w=512, h=512)
+            self.wait_idle()
+        ref = app.command("/studio/frames", dict(tab_id="quality"))["frames"][0]
+        with patch.object(app, "verify_upscale"):
+            app.command("/upscale/start", dict(**ref, scale=1.5, denoise=.35, sampler="second",
+                                                quality_prompt="new tags"))
+            self.wait_idle()
+        self.assertEqual(self.calls, [("new tags, garden", "second")])
+
+    def test_manual_prompt_parts_survive_repeat(self):
+        parts = ["ink, ", "Ada, red hair", "garden"]
+        prompt = "ink, Ada, red hair, garden, rain"
+        self.submit(prompt, tab_id="manual", prompt_parts=parts, environment="rain", count=2)
+        self.wait_idle()
+        frames = app.command("/studio/frames", dict(tab_id="manual"))["frames"]
+        self.assertEqual(len(frames), 2)
+        for frame in frames:
+            recipe = app.frame_recipe(frame)
+            self.assertEqual(recipe["prompt"], prompt)
+            self.assertEqual(recipe["prompt_parts"], parts)
+            self.assertEqual(recipe["environment"], "rain")
+
+    def test_edited_final_prompt_and_lora_trigger_repeat_once(self):
+        parts = ["ink", "", "garden"]
+        self.submit("garden, sky", tab_id="manual", prompt_parts=parts,
+                    loras=[dict(id="style", weight=1, trigger="sunlight")])
+        self.wait_idle()
+        frame = app.command("/studio/frames", dict(tab_id="manual"))["frames"][0]
+        recipe = app.frame_recipe(frame)
+        self.assertEqual(recipe["prompt"], "garden, sky, sunlight")
+        self.assertEqual(recipe["manual_prompt"], "garden, sky")
+        self.assertEqual(recipe["loras"][0]["trigger"], "sunlight")
+        self.assertEqual(recipe["prompt_parts"], parts)
+
+    def test_manual_repeat_ignores_obsolete_four_part_input(self):
+        queue = app.manual_queue(dict(w=1024, h=1024, prompt="garden", prompt_parts=["", "Ada", "garden", ""]))
+        self.assertNotIn("prompt_parts", queue)
+
+    def test_fifo_and_tab_results(self):
+        self.gate.clear()
+        self.submit("first")
+        self.submit("second", sampler="second", count=2)
+        app.command("/video/start", dict(mode="text", profile="ltx2b", size="768x512",
+                                         frames=9, fps=8, prompt="third", tab_id="video"))
+        self.assertEqual(len(app.WAITING), 2)
+        self.gate.set()
+        self.wait_idle()
+        self.assertEqual(self.calls, [("first","euler_ancestral"),("second","second"),
+                                     ("second","second"),("third","ltx2b")])
+        for tab, n in [("first",1),("second",2)]:
+            group = app.command("/studio/frames", dict(tab_id=tab))
+            self.assertEqual(len(group["frames"]), n)
+            self.assertEqual(app.task_status(dict(tab_id=tab))["tab_result"]["series"], group["frames"][-1]["series"])
+        self.assertEqual(app.task_status(dict(tab_id="video"))["tab_clip"], "test.mp4")
+
+    def test_tab_frames_accumulate_across_jobs_even_with_identical_filenames(self):
+        self.submit("first", tab_id="same", seed=9)
+        self.submit("other", tab_id="other", seed=9)
+        self.submit("last", tab_id="same", seed=9)
+        self.wait_idle()
+        frames = app.command("/studio/frames", dict(tab_id="same"))["frames"]
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(frames[0]["file"], frames[1]["file"])
+        self.assertNotEqual(frames[0]["series"], frames[1]["series"])
+        self.assertEqual([app.series_queue(f["series"])["images"][0]["prompt"] for f in frames],
+                         ["first", "last"])
+        self.assertFalse(app.command("/studio/frames", dict(tab_id="fresh", show_recent=True))["frames"])
+        self.assertEqual(len(app.command("/studio/frames", dict(tab_id="other"))["frames"]), 1)
+
+    def test_closing_tab_releases_strip_without_cancelling_queued_jobs(self):
+        self.submit("first", tab_id="closed")
+        self.wait_idle()
+        self.gate.clear()
+        self.submit("active", tab_id="closed")
+        self.submit("later", tab_id="closed")
+        self.submit("visible", tab_id="other")
+        app.command("/studio/release", dict(tab_id="closed"))
+        self.gate.set()
+        self.wait_idle()
+        self.assertNotIn(("closed", ""), app.RESULTS)
+        self.assertEqual(len(app.command("/studio/frames", dict(tab_id="other"))["frames"]), 1)
+        self.assertEqual(len(list(app.ROOT.rglob("*.png"))), 4)
+
+    def test_paused_series_continues_the_same_strip(self):
+        self.submit("plain", tab_id="tab")
+        job = app.command("/start", dict(template="series", count=3, w=1024, h=1024,
+                                         tab_id="tab", single=True, sampler="second"))["task"]["accepted"]
+        self.wait_idle()
+        before = app.command("/studio/frames", dict(tab_id="tab"))
+        self.assertEqual(len(before["frames"]), 2)
+        app.command("/queue/resume", job)
+        self.wait_idle()
+        after = app.command("/studio/frames", dict(tab_id="tab"))
+        self.assertEqual(len(after["frames"]), 4)
+        self.assertEqual(before["frames"], after["frames"][:2])
+        self.assertGreater(after["revision"], before["revision"])
+
+    def test_hold_remove_and_validation(self):
+        app.command("/queue/hold", dict(hold=True))
+        job = self.submit("unwanted")["accepted"]
+        with self.assertRaises(ValueError):
+            self.submit("")
+        self.submit("wanted")
+        self.assertEqual(self.calls, [])
+        app.command("/queue/remove", job)
+        app.command("/queue/hold", dict(hold=False))
+        self.wait_idle()
+        self.assertEqual(self.calls, [("wanted", "euler_ancestral")])
+
+    def test_start_if_empty_keeps_hold_and_waiting_order(self):
+        app.command("/queue/hold", dict(hold=True))
+        self.gate.clear()
+        first = self.submit("first", start_if_empty=True)
+        self.assertEqual(first["queue"]["current"]["id"], first["accepted"]["id"])
+        self.submit("second", start_if_empty=True)
+        self.gate.set()
+        self.wait_idle()
+        self.assertTrue(app.QUEUE["hold"])
+        self.submit("third", start_if_empty=True)
+        self.assertEqual([name for name, _ in self.calls], ["first"])
+        app.command("/queue/hold", dict(hold=False))
+        self.wait_idle()
+        self.assertEqual([name for name, _ in self.calls], ["first", "second", "third"])
+
+    def test_paused_random_series_keeps_plan(self):
+        job = app.command("/start", dict(template="series", count=3, w=1024, h=1024,
+                                        single=True, sampler="second"))["task"]["accepted"]
+        self.wait_idle()
+        original = app.folder
+        self.submit("next")
+        self.assertTrue(app.queue_snapshot()["paused"])
+        self.assertEqual(app.STATE["done"], 1)
+        with self.assertRaises(ValueError):
+            app.command("/queue/discard", dict(id="stale"))
+        app.command("/queue/resume", job)
+        self.wait_idle()
+        self.assertEqual(len(list(app.image_directory(original.name).glob(original.name + "_*.png"))), 3)
+        self.assertEqual(self.calls, [("series","second")]*3 + [("next","euler_ancestral")])
+
+    def test_cancel_active_series_preserves_finished_frames_and_advances(self):
+        started = threading.Event()
+        def partial(data, progress, **kwargs):
+            if data["prompt"] == "series" and self.calls:
+                started.set()
+                self.assertTrue(progress["cancel_event"].wait(3))
+                app.comfy.check_cancel(progress)
+            return self.fake_render(data, progress, **kwargs)
+        with patch.object(app.comfy, "render", partial):
+            job = app.command("/start", dict(template="series", count=4, w=1024, h=1024,
+                                             sampler="second"))["task"]["accepted"]
+            self.assertTrue(started.wait(3))
+            original = app.folder
+            self.submit("another")
+            app.command("/pause", dict(job_id=job["id"]))
+            snap = app.command("/queue/cancel", job)
+            self.assertTrue(snap["queue"]["cancelling"])
+            self.wait_idle()
+        self.assertEqual(self.calls, [("series","second"),("another","euler_ancestral")])
+        self.assertEqual(len(list(app.image_directory(original.name).glob(original.name + "_*.png"))), 1)
+        self.assertEqual(len(app.plan), 1)
+        self.assertFalse(app.unfinished())
+        self.assertFalse(app.queue_snapshot()["paused"])
+        self.assertFalse(app.QUEUE["hold"])
+        with self.assertRaises(ValueError):
+            app.command("/resume", {})
+
+    def test_cancel_paused_series_respects_hold(self):
+        job = app.command("/start", dict(template="series", count=4, single=True,
+                                         w=1024, h=1024, sampler="second"))["task"]["accepted"]
+        self.wait_idle()
+        app.command("/queue/hold", dict(hold=True))
+        self.submit("next")
+        snap = app.command("/queue/cancel", job)
+        self.assertTrue(snap["generation"]["cancelled"])
+        self.assertIsNone(snap["queue"]["current"])
+        self.assertEqual(len(app.WAITING), 1)
+        self.assertEqual(len(app.plan), 1)
+        with self.assertRaises(ValueError):
+            app.command("/queue/resume", job)
+
+    def test_cancel_manual_on_first_frame_rejects_stale_request(self):
+        self.gate.clear()
+        job = self.submit("first", count=3)["accepted"]
+        with self.assertRaises(ValueError):
+            app.command("/queue/cancel", dict(id="old"))
+        app.command("/queue/cancel", job)
+        self.gate.set()
+        self.wait_idle()
+        self.assertEqual(app.TASK["done"], 0)
+        self.assertTrue(app.TASK["cancelled"])
+        self.assertFalse(app.TASK.get("error"))
+        self.assertIsNone(app.queue_snapshot()["current"])
+        self.assertFalse(list(app.ROOT.rglob("*.png")))
+
+    def test_comfy_cancel_targets_only_submitted_prompt(self):
+        event = threading.Event()
+        event.set()
+        with patch.object(app.comfy, "api", return_value={"cancelled":True}) as api:
+            with self.assertRaises(app.comfy.RenderCancelled):
+                app.comfy.wait_result("ours", None, {"cancel_event":event})
+            api.assert_called_once_with("/api/jobs/ours/cancel", {}, timeout=5)
+
+    def test_cancel_during_submission_even_if_receipt_is_lost(self):
+        for lost in (True, False):
+            event = threading.Event()
+            sent = []
+            def api(path, body, timeout):
+                if path == "/prompt":
+                    sent.append(body["prompt_id"])
+                    event.set()
+                    if lost:
+                        raise app.comfy.ConnectionUnavailable()
+                    return dict(prompt_id=sent[0])
+                if path != "/history":
+                    sent.append(path)
+                return {}
+            with patch.object(app.comfy, "api", api), patch.object(app.comfy, "HOME", app.ROOT), \
+                    patch.object(app.comfy, "build", return_value=({}, (64,64))), \
+                    patch.object(app.comfy, "connect", return_value=("test",None)):
+                with self.assertRaises(app.comfy.RenderCancelled):
+                    real_render({}, {"cancel_event":event})
+            self.assertEqual(sent, [sent[0], f"/api/jobs/{sent[0]}/cancel"])
+
+    def test_upscale_uses_selected_original_and_preserves_both_in_flat_gallery(self):
+        def png(n):
+            def chunk(key, data):
+                return struct.pack(">I", len(data)) + key + data + struct.pack(">I", zlib.crc32(key + data))
+            return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", struct.pack(">IIBBBBB",n,n,8,2,0,0,0))
+                    + chunk(b"IDAT", zlib.compress(bytes(n*(n*3+1)))) + chunk(b"IEND", b""))
+        raw = png(512)
+        with patch.object(app.comfy, "render", return_value=(raw, b"saved")):
+            self.submit("garden", tab_id="tab", seed=17, w=512, h=512)
+            self.wait_idle()
+        ref = app.command("/studio/frames", dict(tab_id="tab"))["frames"][0]
+        self.assertEqual(app.command("/gallery", {})["groups"][0]["files"], [ref["file"]])
+        app.command("/queue/hold", dict(hold=True))
+        app.command("/upscale/start", dict(**ref, tab_id="tab", scale=1.5, denoise=.35, sampler="second"))
+        with self.assertRaises(ValueError):
+            app.command("/picture/trash", ref)
+        with patch.object(app.comfy, "render", return_value=(png(768), None)) as render:
+            app.command("/queue/hold", dict(hold=False))
+            self.wait_idle()
+            render.assert_called_once()
+            self.assertEqual(render.call_args.kwargs, dict(original=raw, saved=b"saved"))
+            self.assertEqual(render.call_args.args[0]["prompt"], "garden")
+        first, second = app.command("/studio/frames", dict(tab_id="tab"))["frames"]
+        self.assertEqual(first, ref)
+        self.assertNotEqual(first["series"], second["series"])
+        self.assertEqual(first["file"], second["file"])
+        self.assertEqual(app.gallery_file(first["series"], first["file"]).read_bytes(), raw)
+        self.assertEqual(app.frame_recipe(second)["seed"], 17)
+        self.assertEqual(len(app.gallery_index()), 2)
+        folder = app.ROOT / "Images" / "Без проекта"
+        self.assertEqual(len(list(folder.iterdir())), 2)
+        self.assertEqual(len(list(folder.glob("*.png"))), 2)
+        self.assertEqual(app.upscale_queue(dict(**second, scale=1.2, denoise=.3))["options"]["size"], "768x768")
+
+    def test_error_holds_next_task(self):
+        self.gate.clear()
+        self.submit("error")
+        self.submit("after")
+        self.gate.set()
+        self.wait_idle()
+        self.assertEqual(len(app.WAITING), 1)
+        self.assertTrue(app.QUEUE["hold"])
+        self.assertIn("offline",app.QUEUE["error"])
+        app.command("/queue/hold",dict(hold=False))
+        self.wait_idle()
+        self.assertEqual(self.calls[-1][0], "after")
+
+    def test_lab_has_its_own_results_and_fixed_seed(self):
+        app.command("/queue/hold", dict(hold=True))
+        submitted = app.command("/lab/start", dict(
+            w=1024, h=1024, prompt="test", sampler="second", seed=17, tab_id="lab",
+            variants=[[], [dict(id="adapter", weight="0.5")]]))
+        self.assertEqual(submitted["accepted"]["seed"], 17)
+        self.submit("another tab")
+        app.command("/queue/hold", dict(hold=False))
+        self.wait_idle()
+        lab = app.command("/studio/frames", dict(tab_id="lab"))["lab"]
+        self.assertEqual(lab["done"], 2)
+        self.assertEqual(lab["seed"], 17)
+        self.assertEqual(len(lab["frames"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
+

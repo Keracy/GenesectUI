@@ -1,0 +1,95 @@
+#taggerPage{
+ width:100%;height:100dvh;max-width:none;max-height:none;inset:0;margin:0;padding:0;
+ background:var(--page);border:0;border-radius:0;color:var(--text);font:400 14px/1.45 var(--ui);
+ overflow:hidden;font-variant-numeric:tabular-nums
+}
+#taggerPage[open]{display:flex;flex-direction:column}
+#taggerPage::backdrop{background:var(--page)}
+:is(#taggerPage,#tagGeneration) button{font:500 13px var(--ui);min-height:34px;padding:5px 12px;border-radius:7px;min-width:0;cursor:pointer}
+:is(#taggerPage,#tagGeneration) button:not(.primary){background:var(--control);border:1px solid var(--edge);color:var(--text)}
+:is(#taggerPage,#tagGeneration) button:not(.primary):hover:enabled{background:var(--hover);border-color:var(--accent)}
+:is(#taggerPage,#tagGeneration) button:disabled{cursor:default}
+:is(#taggerPage,#tagGeneration) :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+:is(#taggerPage,#tagGeneration) :is(.tagHeading,.tagTools,.tagGroupHead,.tagActions,.tagFooter){display:flex;align-items:center;gap:12px}
+#taggerPage .tagHeading{padding:0 22px;min-height:62px;border-bottom:1px solid var(--edge);background:var(--panel)}
+#taggerTitle{font-size:18px}
+#taggerPage :is(.tagHeading span,#tagDimensions,#tagCount){font-size:13px;color:var(--sub)}
+#taggerPage #tagClose,#tagGeneration #tagGenerationClose{margin-left:auto;background:none;border:0;color:var(--sub);font-size:24px;padding:0;width:36px}
+#taggerPage .tagLayout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,43fr) minmax(0,57fr)}
+#taggerPage :is(.tagInput,.tagOutput){display:flex;flex-direction:column;min-height:0;min-width:0}
+#taggerPage .tagInput{padding:18px 18px 0;border-right:1px solid var(--edge)}
+#taggerPage #tagDrop{
+ flex:1;min-height:0;position:relative;display:grid;place-items:center;overflow:hidden;
+ background:var(--field);color:var(--sub);border:1px dashed var(--line);border-radius:10px;padding:0;opacity:1
+}
+#taggerPage #tagDrop:has(img:not([hidden])){border:1px solid var(--edge);background:#101012}
+#taggerPage #tagDrop.over,#taggerPage #tagDrop:hover:enabled{border-color:var(--accent)}
+#tagEmpty{display:grid;gap:6px;justify-items:center;padding:18px;text-align:center}
+#tagEmpty strong{font-size:16px;color:var(--text)}
+#tagEmpty svg{width:44px;height:44px;stroke:var(--sub);fill:none;stroke-width:1.35;stroke-linejoin:round;margin-bottom:8px}
+#tagImage{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#taggerPage :is(.tagActions,.tagFooter){min-height:72px;flex-wrap:wrap;padding-block:10px;gap:8px}
+#tagDimensions{margin-left:auto}
+#tagCount,#tagGenerationError{margin-right:auto}
+#taggerPage .tagOutput{background:var(--panel)}
+#taggerPage .tagTools{padding:16px 22px 10px;justify-content:space-between}
+#taggerPage h3{margin:0;font:600 16px var(--ui)}
+#tagResults{flex:1;overflow:auto;overscroll-behavior:contain;padding:0 22px 14px}
+#tagStatus{color:var(--sub);padding:12px 0;overflow-wrap:anywhere}
+#tagStatus.problem{color:var(--danger)}
+#tagStatus.loading::before{content:"";display:inline-block;width:12px;height:12px;border:2px solid var(--line);
+ border-top-color:var(--accent);border-radius:50%;vertical-align:-3px;margin-right:10px;animation:tagSpin .9s linear infinite}
+@keyframes tagSpin{to{transform:rotate(360deg)}}
+.tagGroup+.tagGroup{margin-top:16px;border-top:1px solid var(--edge);padding-top:12px}
+.tagGroupHead{justify-content:space-between;margin-bottom:6px}
+.tagGroupHead strong{font-weight:600}
+:is(#taggerPage,#tagGeneration) .tagGroupHead button{padding:4px 0;color:var(--sub);background:none;border:0;min-height:28px;white-space:nowrap}
+:is(#taggerPage,#tagGeneration) .tagGroupHead button:enabled:hover{color:var(--accent);background:none}
+.tagList{display:flex;flex-wrap:wrap;gap:6px}
+:is(#taggerPage,#tagGeneration) .tagChip{display:flex;align-items:baseline;gap:8px;padding:6px 9px;min-height:31px;overflow-wrap:anywhere;text-align:left}
+.tagChip span{font-size:11px;color:var(--sub);white-space:nowrap}
+:is(#taggerPage,#tagGeneration) .tagChip[aria-pressed=true]{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 45%,var(--edge))}
+.tagChip[aria-pressed=true] span{color:var(--accent)}
+#taggerPage .tagFooter{border-top:1px solid var(--edge);padding-inline:22px}
+:is(#taggerPage,#tagGeneration) .tagFooter button{width:auto;flex:none;padding:8px 16px;min-height:38px}
+#tagGeneration{width:min(980px,94vw);border:1px solid var(--edge);border-radius:12px;font:400 14px/1.45 var(--ui);overflow:hidden}
+#tagGenerationForm{display:flex;flex-direction:column;max-height:90dvh}
+#tagGeneration .tagHeading{padding:12px 16px 12px 24px;border-bottom:1px solid var(--line)}
+#tagGenerationTitle{font-size:18px;margin:0}
+.tagComposer{display:grid;grid-template-columns:1fr 1fr;min-height:0;overflow:auto}
+.tagPicker,.tagPrompts{display:flex;flex-direction:column;min-width:0;min-height:0}
+.tagPicker{padding-top:20px;border-right:1px solid var(--line)}
+#tagDestination{display:flex;gap:4px;background:var(--field);margin:0 24px 12px;padding:4px;border-radius:8px}
+#tagGeneration #tagDestination button{flex:1;background:none;color:var(--sub);border:0;min-height:30px}
+#tagGeneration #tagDestination button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+#tagGeneration #tagDestination button:hover{color:var(--text)}
+#tagChoices{overflow:auto;overscroll-behavior:contain;padding:0 24px 20px}
+.tagPrompts{padding:20px 24px 24px;overflow:auto}
+.tagPrompts label{flex:none;font-weight:600;color:var(--text)}
+#tagGeneration textarea{font-size:14px;min-height:84px;flex:auto;margin:8px 0 20px}
+#tagGeneration #tagPositive{height:clamp(148px,24dvh,248px)}
+#tagGeneration #tagNegative{height:clamp(84px,13dvh,144px)}
+.tagPrompts .tagSize{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:400}
+.tagSize input{margin:0;width:16px;height:16px;accent-color:var(--accent)}
+#tagSizeLabel{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--sub)}
+#tagGeneration .tagFooter{border-top:1px solid var(--line);padding:16px 24px;gap:8px;flex-wrap:wrap}
+#tagGenerationError{color:var(--danger);font-size:13px}
+@media(max-width:740px){
+ .tagComposer{display:block}
+ #tagGeneration .tagHeading{padding:8px 12px 8px 16px}
+ .tagPicker{border:0;border-bottom:1px solid var(--line);padding-top:12px;max-height:32dvh}
+ #tagDestination{margin:0 16px 8px}
+ #tagChoices{overscroll-behavior:auto;padding:0 16px 12px}
+ .tagPrompts{padding:12px 16px 16px}
+ #tagGeneration textarea{min-height:60px;padding:8px 12px}
+ #tagGeneration #tagPositive{height:clamp(72px,13dvh,148px)}
+ #tagGeneration #tagNegative{height:clamp(60px,9dvh,100px)}
+ #tagGeneration .tagFooter{padding:12px 16px}
+}
+@media(max-width:780px){
+ #taggerPage .tagLayout{grid-template-columns:1fr;grid-template-rows:40% minmax(0,1fr)}
+ #taggerPage .tagInput{border:0;border-bottom:1px solid var(--edge);padding:10px 12px 0}
+ #taggerPage :is(.tagActions,.tagFooter,.tagHeading){min-height:50px}
+ #taggerPage :is(.tagTools,.tagHeading,.tagFooter,#tagResults){padding-inline:12px}
+ #tagEmpty svg,#tagDimensions{display:none}
+}

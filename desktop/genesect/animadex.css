@@ -1,0 +1,87 @@
+#dexPage{
+ width:100%;height:100dvh;max-width:none;max-height:none;inset:0;margin:0;padding:0;
+ background:var(--page);border:0;border-radius:0;color:var(--text);font:400 14px/1.4 var(--ui);
+ font-variant-numeric:tabular-nums;overflow:hidden
+}
+#dexPage[open]{display:flex;flex-direction:column}
+#dexPage button,#dexPage input{font:500 13px var(--ui);min-height:32px;padding:4px 12px;border-radius:7px;margin:0;min-width:0}
+#dexPage button{color:var(--sub);background:var(--control);border:1px solid var(--edge);white-space:nowrap}
+#dexPage input{background:var(--field);color:var(--text);border-color:var(--edge)}
+#dexPage button:hover:enabled{color:var(--text);background:var(--hover)}
+#dexPage :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#dexPage :is(.dexTop,.dexBar,#dexSearch,#dexNav,#dexPager,.dexFilterHead,.dexSegment,label){display:flex;gap:8px;align-items:center}
+#dexPage .dexTop,#dexPage .dexBar{padding:10px 20px;gap:16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+#dexPage .dexBar{background:var(--bar);padding-block:8px}
+#dexTitle{font-size:18px;font-weight:600;margin:0 8px 0 0}
+#dexPage .dexSegment{background:var(--field);border:1px solid var(--line);border-radius:8px;gap:2px;padding:2px}
+#dexPage .dexSegment button{border:none;background:none;min-height:28px;border-radius:5px}
+#dexPage button[aria-pressed=true],#dexPage #dexFilterToggle[aria-expanded=true]{background:var(--tint);color:var(--accent)}
+#dexPage #dexSearch{position:relative;flex:1;max-width:440px;margin-left:auto;min-width:200px}
+#dexPage #dexQuery{padding-right:40px;width:100%;height:36px;font-size:14px}
+#dexPage #dexSearch button,#dexPage #dexClose{background:none;border:none;display:grid;place-items:center;width:32px;height:32px;padding:0}
+#dexPage #dexSearch button{position:absolute;right:4px}
+#dexSearch svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round}
+#dexPage #dexClose{font-size:22px}
+#dexPage label{font-size:13px;font-weight:400;cursor:pointer;color:var(--sub);flex:none}
+#dexPage input[type=checkbox]{appearance:auto;accent-color:var(--accent);width:15px;height:15px;min-height:0;padding:0;flex:none;cursor:pointer}
+#dexSizeLabel{margin-left:auto}
+#dexPage #dexSize{width:120px;padding:0;accent-color:var(--accent);cursor:pointer}
+#dexBody{flex:1;display:flex;min-height:0;position:relative}
+#dexFilters{width:220px;flex:none;overflow:auto;scrollbar-width:thin;padding:0 12px 12px;background:var(--bar);border-right:1px solid var(--line)}
+#dexPage .dexFilterHead{justify-content:space-between;height:52px}
+#dexPage #dexReset{background:none;border:none;font-size:12px;padding:4px}
+#dexGroups{font-size:13px;color:var(--muted)}
+#dexGroups details{margin:0;border-top:1px solid var(--line);padding:0}
+#dexGroups summary{padding:12px 4px;font-size:13px;color:var(--text);font-weight:500;cursor:pointer}
+#dexGroups summary span{float:right;color:var(--accent)}
+#dexPage .dexFacetSearch{width:100%;margin-bottom:8px;padding-inline:8px}
+.dexChoices{max-height:34dvh;overflow:auto;scrollbar-width:thin;padding-bottom:8px}
+#dexPage .dexChoices label{padding:5px 4px;gap:8px;min-height:30px}
+#dexPage .dexChoices label:hover{background:var(--hover);color:var(--text)}
+.dexChoices span{overflow-wrap:anywhere}
+.dexChoices small{margin-left:auto;color:var(--muted)}
+#dexContent{flex:1;display:flex;flex-direction:column;min-width:0}
+#dexPage #dexNav{padding:8px 20px;min-height:52px;justify-content:space-between;flex-wrap:wrap}
+#dexNav{font-size:13px;color:var(--muted)}
+#dexPage #dexNumber{width:64px;text-align:center;padding:4px;appearance:textfield}
+#dexNumber::-webkit-inner-spin-button{appearance:none}
+#dexPage #dexPager button{padding-inline:10px}
+#dexPage #dexRandom{margin-left:4px}
+#dexMessage{padding:40px 20px;text-align:center;color:var(--sub)}
+#dexMessage button{margin-left:12px}
+#dexGrid{--tile:144px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile)),1fr));grid-auto-rows:max-content;align-content:start;gap:14px 12px;flex:1;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:4px 20px 20px}
+#dexGrid:empty{display:none}
+#dexPage .dexTile{display:block;position:relative;min-width:0;border:1px solid var(--line);border-radius:9px;padding:0;background:var(--panel);overflow:hidden;text-align:left}
+#dexPage .dexTile:hover:enabled{border-color:var(--accent)}
+.dexCover{display:grid;place-items:center;position:relative;aspect-ratio:2/3;background:var(--control);font-size:28px;color:var(--muted);overflow:hidden}
+.dexCover img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--control)}
+.dexBadge,.dexSaved{position:absolute;top:6px;left:6px;border-radius:5px;background:var(--bar);color:var(--text);padding:3px 6px;font-size:11px;font-weight:600}
+.dexSaved{left:auto;right:6px;background:var(--accent);color:var(--on);font-size:13px}
+.dexDetail{display:grid;gap:3px;padding:9px 10px 10px}
+.dexDetail>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
+.dexDetail b{color:var(--text);font-size:14px;font-weight:600}
+.dexDetail span,.dexDetail small{color:var(--muted);font-size:12px;font-weight:400}
+@media(max-width:940px){
+ #dexPage .dexTop,#dexPage .dexBar,#dexPage #dexNav{padding:8px 12px;gap:8px}
+ #dexPage .dexSegment button{padding:4px 8px}
+ #dexGrid{padding-inline:12px}
+ #dexPage #dexSize{width:88px}
+ #dexFilters{width:200px}
+}
+@media(max-width:780px){
+ #dexFilters{position:absolute;inset:0 auto 0 0;z-index:2;width:232px}
+ #dexTitle{font-size:16px;margin-right:0}
+ #dexPage #dexSearch{order:2;max-width:none;min-width:100%}
+ #dexClose{margin-left:auto}
+ #dexPage #dexPager{gap:4px}
+ #dexPage #dexNav{min-height:0}
+ #dexPage .dexBar{gap:4px}
+ #dexPage .dexSegment button{font-size:12px}
+}
+@media(max-width:520px){
+ #dexPage #dexSort{order:1}
+ #dexPage #dexRandom{font-size:11px}
+ #dexPage #dexNumber{width:48px}
+ #dexPage #dexTotal{display:none}
+ #dexPage #dexGrid{--tile:124px;gap:8px}
+}

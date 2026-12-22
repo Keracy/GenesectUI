@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru" data-theme="THEME_HERE">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesect</title>
+<link rel="icon" href="/icon.svg">
+<style id="liveCss">SHELL_CSS</style>
+<body>
+<header>
+<div id="brand"><button id="logo" title="Свернуть или развернуть меню"><img src="/icon.svg" alt="Genesect"></button><span>Genesect</span><button id="collapse" title="Оставить только значки" data-icon="collapse"></button></div>
+<button id="menu" title="Скрыть меню" data-icon="panel"></button>
+<div id="tabs" aria-label="Вкладки"></div>
+<button id="add" title="Новая вкладка (Ctrl+T)" aria-keyshortcuts="Control+T" data-icon="plus"></button>
+<button id="queueToggle" title="Очередь задач" popovertarget="queue" data-icon="queue"><span class="label">Очередь</span><span id="queueCount">0</span></button>
+<button id="full" title="На весь экран" data-icon="full"></button>
+</header>
+<nav aria-label="Инструменты">
+<div id="navItems">
+<button data-icon="picture" data-mode="1">Обычная генерация</button>
+<button data-icon="shuffle" data-mode="0">Рандомайзер</button>
+<button data-icon="lab" data-mode="2">Тест LoRA</button>
+<button data-icon="video" data-mode="3">Видео <span class="betaBadge">Beta</span></button>
+<hr>
+<button data-icon="gallery" data-action="galleryOpen">Галерея</button>
+<button data-icon="stack" data-action="libraryOpen" aria-pressed="false">Библиотека</button>
+<button data-icon="tag" data-action="taggerOpen" aria-pressed="false">Теггер</button>
+<button data-icon="book" data-action="dexOpen" aria-pressed="false">Animadex</button>
+<button data-icon="hub" data-action="modelCatalogOpen" aria-pressed="false">Хаб моделей</button>
+<hr>
+<div id="projectRow">
+ <div id="projectPicker">
+  <select id="projectSwitch" aria-label="Выбрать проект"><option value="">Без проекта</option></select>
+ </div>
+ <button type="button" id="projectEdit" aria-haspopup="dialog" data-icon="edit" data-action="projects">Управление проектом</button>
+</div>
+<button id="theme" data-icon="sun" data-action="themeSwitch">Светлая тема</button>
+<button data-icon="gear" data-action="engineOpen">Настройки</button>
+</div>
+<hr>
+<button id="resourcesToggle" aria-expanded="false" aria-controls="resources" aria-label="Нагрузка системы"><span>Нагрузка системы</span></button>
+<section id="resources" aria-label="Нагрузка системы" hidden>
+  <div class="resourceLegend"><div>Genesect</div><div>Остальные</div></div>
+  <div id="resourceRows"></div>
+  <div id="resourceMessage" role="status" hidden></div>
+</section>
+<div id="status" role="status"><span>ComfyUI</span></div>
+<button id="updateVersion" type="button" aria-label="Обновления" title="Обновления"></button>
+</nav>
+<main id="pages">
+ <section id="emptyWorkspace" aria-labelledby="emptyTitle" hidden>
+  <h1 id="emptyTitle">Откройте вкладку, чтобы начать работу</h1>
+  <button id="emptyAdd" type="button" data-icon="plus">Новая вкладка</button>
+ </section>
+</main>
+<div id="tabMenu" popover role="group" aria-label="Действия с вкладкой">
+ <button type="button" id="toggleTabPin" data-icon="pin"><span>Закрепить вкладку</span></button>
+ <button type="button" id="renameTab" data-icon="edit">Переименовать…</button>
+ <button type="button" id="resetTabTitle" data-icon="undo">Вернуть стандартное имя</button>
+</div>
+<section popover id="queue" aria-label="Очередь задач">
+<div class="line"><strong>Очередь</strong><button class="icon" popovertarget="queue" title="Закрыть" data-icon="close"></button></div>
+<div id="qError" role="alert"></div><div id="jobs"></div>
+<button id="hold">Пауза после серии</button>
+</section>
+<div id="notice" role="status" hidden></div>
+<dialog id="decision" aria-labelledby="decisionTitle" aria-describedby="decisionText">
+ <form method="dialog">
+  <div class="decisionBody">
+   <span id="decisionIcon" aria-hidden="true"></span>
+   <div>
+    <h2 id="decisionTitle"></h2>
+    <p id="decisionText"></p>
+    <input id="decisionInput" aria-labelledby="decisionTitle" autocomplete="off" hidden>
+   </div>
+  </div>
+  <div class="decisionActions">
+   <button id="decisionCancel" type="button" autofocus>Отмена</button>
+   <button id="decisionAccept" type="submit" value="accept"></button>
+  </div>
+ </form>
+</dialog>
+<dialog id="loraImport" aria-labelledby="loraImportTitle" aria-describedby="loraImportName">
+ <form>
+  <div class="decisionBody">
+   <span id="loraImportIcon" aria-hidden="true"></span>
+   <div>
+    <h2 id="loraImportTitle">Добавить модели</h2>
+    <p id="loraImportName"></p>
+   </div>
+  </div>
+  <ul id="loraImportFiles" aria-label="Файлы SafeTensors"></ul>
+  <fieldset>
+   <legend>Тип модели</legend>
+   <label><input type="radio" name="destination" value="checkpoint">Чекпоинт</label>
+   <label><input type="radio" name="destination" value="image" checked>LoRA для изображений</label>
+   <label><input type="radio" name="destination" value="video">LoRA для видео</label>
+  </fieldset>
+  <div class="importInfo">
+   <div id="loraImportPath"></div>
+   <progress hidden aria-label="Копирование моделей"></progress>
+   <div id="loraImportStatus" role="status"></div>
+  </div>
+  <div class="decisionActions">
+   <button id="loraImportCancel" type="button">Отмена</button>
+   <button id="loraImportAdd" type="submit">Добавить</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="updatesDialog" aria-labelledby="updatesTitle">
+ <div class="upRow"><h2 id="updatesTitle">Обновления</h2><button id="upClose" aria-label="Закрыть">×</button></div>
+ <div id="updateControls">
+ <div class="upRow"><span id="upCurrent"></span>
+  <select id="upChannel" aria-label="Канал обновлений">
+   <option value="stable">Стабильный</option><option value="beta">Бета</option>
+  </select>
+ </div>
+ <label><input id="upAuto" type="checkbox">Проверять при запуске</label>
+ <div id="upInfo">
+  <strong id="upStatus" role="status"></strong>
+  <p id="upNotes"></p><progress id="upProgress" hidden></progress><small id="upSize"></small>
+ </div>
+ <details id="upHistory"><summary>История изменений</summary><div></div></details>
+ <div class="upRow upBottom">
+  <button id="upCheck" title="Проверить обновления">Проверить</button>
+  <button id="upLater">Позже</button><button id="upInstall" hidden>Обновить и перезапустить</button>
+ </div>
+ </div>
+</dialog>
+<script>SHELL_JS</script>
+</body></html>

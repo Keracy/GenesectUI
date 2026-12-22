@@ -1,0 +1,404 @@
+:root[data-theme=dark]{
+ --page:#101012;--bar:#171719;--panel:#1d1d20;--field:#161619;--control:#29292d;--hover:#303035;
+ --text:#f2eff0;--sub:#c9c6c8;--muted:#a5a2a7;--line:#343437;--edge:#414146;
+ --accent:#f18a8a;--on:#34151a;--strong:#ffa1a1;--tint:#402628;--info:#bebbc1;--infoBg:#303035;--checkEdge:#85838b
+}
+:root[data-theme=light]{
+ --page:#eaf4fb;--bar:#f3f9fd;--panel:#fff;--field:#f8fbfe;--control:#f0f7fc;--hover:#e6f2f9;
+ --text:#132d40;--sub:#385569;--muted:#536d80;--line:#d5e3ed;--edge:#bdd2e2;
+ --accent:#006c9f;--on:#fff;--strong:#005887;--tint:#d7f1ff;--info:#24648a;--infoBg:#e0f3ff;--checkEdge:#7694aa;
+ --launch:#0879b0;--launch-hover:#006c9f;--launch-active:#005887
+}
+:root{scroll-padding:0}
+#topBar,#foot,#themeNote,#launchBlock>.blockHead,#launch,#seriesParams>.blockHead,#note,#start,#plainStart,#labStart,#vidStart{display:none!important}
+body{--left:var(--width-left,372px);--right:var(--width-right,316px);--pad:clamp(12px,1.2vw,20px)}
+body main{height:100dvh;width:100%;margin:0;padding:0;gap:0;align-items:stretch;grid-template-columns:var(--left) minmax(0,1fr) var(--right);grid-template-rows:minmax(0,1fr)}
+#workspace,#settings,#studioStage,#vidResults{min-height:0;min-width:0;grid-row:1;scrollbar-width:thin}
+#workspace,#settings{background:var(--panel)}
+#workspace{grid-column:1;overflow:auto;border-right:1px solid var(--line);scroll-padding-top:56px}
+#studioStage,#vidResults{grid-column:2}
+body main #settings{position:static;display:flex;flex-direction:column;max-height:none;gap:0;grid-column:3;border-left:1px solid var(--line)}
+#workHead,#settingsHead,#stageHead,#frameTools{display:flex;align-items:center;gap:4px;padding:0 var(--pad);height:56px;flex:none;border-bottom:1px solid var(--line)}
+#workHead{background:var(--panel);position:sticky;top:0;z-index:4}
+#workHead h2,#settingsHead h2{flex:1;font-size:16px}
+#workHead button,#settingsHead button,#studioStage button:not(#stageEmpty button,#studioStrip button,#previewActions button,#undoTrash){display:inline-flex;align-items:center;justify-content:center;min-height:32px;min-width:32px;font-size:13px;font-weight:400;padding:4px;gap:8px;background:transparent;border:0;color:var(--sub)}
+:is(#workHead,#settingsHead,#studioStage) button:not(.frameStep):hover:enabled{background:var(--hover)!important;color:var(--text)!important}
+:is(#workHead,#settingsHead,#studioStage) svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#workspace :is(#mainEdit,#negativeEdit,#plainForm>section,#labForm>section,#videoForm>section){
+ padding:12px var(--pad);margin:0;border:0;border-radius:0;border-bottom:1px solid var(--line);background:var(--panel)
+}
+#workspace h1,#workspace h2,#workspace .editorHead h2{font-size:15px}
+#workspace .editorHead{flex-wrap:wrap;gap:4px}
+#workspace .editorHead svg:not(.promptViewSwitch svg),#scenePanel h2 .g-film,#taskTitle .glyph{display:none}
+#workspace .editor .meta{display:none}
+#workspace .editor:has(.stats.over) .meta{display:flex}
+#workspace .tools{gap:4px}
+#workspace #template{height:clamp(96px,11vh,160px);min-height:88px}
+#workspace #negative{height:clamp(76px,9vh,132px);min-height:64px}
+#workspace .cnActions,#workspace .cnToolbar{flex-wrap:wrap}
+#workspace :is(select,input){max-width:100%}
+/* Extend the header hit area into the panel padding without moving its controls. */
+:is(#workspace,#settings) :where(.foldable>.blockHead,.loraPanel>summary,#overrideBox>summary,#batchOverrideBox>summary,#labOverrideBox>summary){
+ position:relative;isolation:isolate;
+ --row-side:var(--pad);--row-top:12px;--row-bottom:6px;
+ &::after{
+  content:"";position:absolute;z-index:-1;
+  inset:calc(-1 * var(--row-top)) calc(-1 * var(--row-side)) calc(-1 * var(--row-bottom));
+  transition:background-color .12s
+ }
+ &:is(:hover,:focus-visible,:has(.blockToggle:focus-visible))::after{background-color:var(--hover)}
+ &:has(.blockToggle:focus-visible)::after{outline:2px solid var(--accent);outline-offset:-2px}
+}
+:is(#workspace,#settings) button.blockToggle:focus-visible{outline:none}
+/* Leave the same clear space below the highlight in text and tag views. */
+body{--field-gap:8px}
+#workspace .editor{--head-inset:8px}
+#workspace .promptBlock{--head-inset:6px}
+#workspace :is(.editor,.promptBlock)>.blockHead{
+ --row-top:var(--head-inset);--row-bottom:var(--head-inset)
+}
+#workspace :is(.editor,.promptBlock)>:is(textarea,.promptTagBox){
+ margin-top:calc(var(--head-inset,0px) + var(--field-gap))
+}
+#workspace #labText:not(.folded)>.blockHead{
+ --row-top:9px;--row-bottom:9px;margin-block:-3px 3px
+}
+#workspace :is(#plainText,#labText) .promptBlock>.blockHead{gap:6px}
+#plainText{container-type:inline-size}
+.plainViewBar{display:flex;align-items:center;justify-content:space-between;margin:3px 0 15px;gap:8px}
+#plainView{display:flex;min-width:0;gap:2px;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:3px}
+#workspace .plainViewBar button{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:30px;min-width:0;padding:3px 13px;
+ color:var(--sub);background:transparent;border:0;border-radius:6px;font:500 13px var(--ui)
+}
+#workspace .plainViewBar button:hover{background:var(--hover);color:var(--text)}
+#workspace #plainView button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+#workspace #plainReset{color:var(--muted);flex:none;padding-inline:10px}
+#workspace #plainReset:hover{color:var(--accent)}
+.plainViewBar svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+@container (max-width:360px){#workspace #plainView button{padding-inline:10px}}
+@container (max-width:342px){
+ #workspace #plainView button{padding-inline:8px}
+ #workspace #plainReset{width:30px;padding:0}
+ #plainReset span{display:none}
+}
+@container (max-width:265px){#plainView svg{display:none}}
+#workspace #plainForm.simplePrompt #plainPromptBlock{margin-top:0}
+#workspace #plainForm.simplePrompt #plainPrompt:not(.sized){height:294px}
+#workspace #plainForm.simplePrompt #plainNegBlock{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+#workspace #plainForm.simplePrompt #plainNegBlock.folded>.blockHead>:is(.promptViewSwitch,.improvePrompt){display:none}
+#workspace #plainText .promptBlock label{color:var(--text);font-size:14px}
+#workspace #plainLoras summary{font-size:14px;color:var(--text);line-height:22px}
+#workspace #plainControl.folded h2{flex:1;font-size:14px}
+#workspace #plainControl.folded #cnSummary{margin-left:auto;font-size:13px;font-weight:400;color:var(--muted)}
+#workspace #plainControl.folded .checkLine{display:none}
+#plainTransfer{width:min(440px,94vw);padding:22px;color:var(--text);background:var(--panel);border:1px solid var(--edge);border-radius:14px}
+#plainTransfer h2{font-size:17px}
+#plainTransfer p,#plainTransfer small{color:var(--sub);font:13px/1.45 var(--ui)}
+#plainTransfer p{margin:8px 0 14px}
+#plainTransfer button{display:block;width:100%;margin-top:8px;text-align:left;background:var(--field);border:1px solid var(--edge)}
+#plainTransfer button:hover{background:var(--hover);border-color:var(--accent)}
+#plainTransfer small{display:block;margin-top:3px}
+#plainTransfer button[value=cancel]{margin:16px 0 0 auto;width:auto;padding:7px 14px}
+#plainTransfer::backdrop{background:rgb(6 6 9/.65)}
+#workspace .foldable.folded:not(.editor,.promptBlock)>.blockHead{--row-bottom:12px}
+#workspace .labVariant .loraPanel>summary{--row-side:12px;--row-top:0px;--row-bottom:0px}
+#workspace #plainLoras .loraPanel{padding-top:12px}
+#workspace #plainLoras summary{--row-top:12px;--row-bottom:12px}
+:is(#plainLoras,#overrideBox,#batchOverrideBox,#labOverrideBox,#plainHiresLoras,#labHiresLoras) summary{
+ display:block;padding-left:32px;
+ &::before{position:absolute;left:13px;top:50%;margin:-4.5px 0 0 -4.5px}
+}
+#plainLoras .loraList{padding-top:12px}
+#workspace :is(#plainControl,#labControl,#labOptions):not(.folded)>.blockHead{
+ --row-top:9px;--row-bottom:9px;margin-block:-3px calc(9px + var(--field-gap))
+}
+/* The highlight stays inside the header's own box, including when folded. */
+#settings{--settings-head:52px;--settings-pad:12px}
+#settings .foldable>.blockHead,
+#settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox,details.loraPanel)>summary{
+ --row-top:0px;--row-bottom:0px;
+ min-height:var(--settings-head);margin-block:0;padding-block:var(--settings-pad)
+}
+#settings .foldable:not(.folded)>.blockHead:has(+.blockContents),
+#settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox,details.loraPanel)[open]>summary{
+ margin-bottom:var(--field-gap)
+}
+#settings #task>.blockHead{flex-wrap:nowrap;gap:4px}
+#settings #task #taskTitle{flex:none}
+#settings #task #status{text-align:right;line-height:14px}
+#settings #task:has(#taskBody[hidden])>.blockHead{margin-bottom:0}
+#settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox,details.loraPanel){margin-top:var(--settings-pad);padding-top:0;border-color:var(--line)}
+#settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox,details.loraPanel)>summary{
+ padding-block:calc((var(--settings-head) - 20px)/2);line-height:20px
+}
+#settings :is(#plainHiresLoras,#labHiresLoras):has(details:not([open]))+details{margin-top:0}
+#settings #globalLoras .randomToggle,#settings #hiresLoras .loraPanel>p:first-child{margin-top:0}
+#settings :is(#formatBlock,#plainParams,#labParams)>.blockContents>.row:first-child{margin-top:0}
+#settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox)>:is(textarea,.promptTagBox,.promptViewSwitch,.improvePrompt){margin-top:var(--field-gap)}
+#settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox)>label{display:block}
+#settings :is(#batchExtra,#plainExtra,#labExtra)>.checkLine{display:flex;align-items:center;gap:7px;margin-top:10px}
+#settings :is(#batchExtra,#plainExtra,#labExtra)>.checkLine input{flex:none;width:18px;height:18px;margin:0}
+#workspace :is(#plainControl,#labControl,#labOptions)>.blockContents>:first-child{margin-top:0}
+#cardDock #scenePanel{display:flex;flex-direction:column;height:100%;margin:0;padding:8px var(--pad);border:0;border-radius:0;gap:8px;overflow:auto}
+#scenePanel .sceneActions{display:flex;align-items:center;gap:8px}
+#scenePanel .sceneActions #sceneHelpOpen{display:grid;place-items:center;width:32px;height:32px;min-height:0;padding:0;border:0;border-radius:8px;background:none;color:var(--muted)}
+#sceneHelpOpen svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
+#scenePanel #sceneError{margin:0;font-size:13px;font-weight:400}
+#scenePanel #sceneFields{overflow:auto;scrollbar-width:thin;min-height:64px}
+#scenePanel #sceneList{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:8px}
+#scenePanel .sceneRow{min-width:0;background:var(--bar);border:1px solid var(--line);border-radius:8px}
+#scenePanel .sceneRow:hover{background:var(--hover)}
+#scenePanel .sceneEdit{display:flex;flex-wrap:wrap;gap:4px 8px;padding:8px;min-width:0}
+.sceneEdit .sceneSnippet{display:block;flex-basis:100%;order:1;border:0;padding:0;color:var(--muted)}
+.sceneEdit .glyph{margin-left:auto}
+.sceneEdit strong{min-width:0;max-width:52%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#scenePanel .sceneActions #addScene{background:var(--control);color:var(--text);border-color:var(--edge)}
+#scenePanel .sceneActions #sceneHelpOpen:hover{color:var(--accent);background:var(--tint)}
+#sceneHelp{width:min(520px,92vw);max-height:88dvh;overflow:auto;padding:20px 24px 24px;border:1px solid var(--edge);border-radius:14px;background:var(--panel);color:var(--text)}
+#sceneHelp h2{font-size:19px}
+#sceneHelp h3{margin:18px 0 4px;font-size:15px}
+#sceneHelp p{margin:0;color:var(--sub);font-size:14px;line-height:1.55}
+#sceneHelp pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--field);margin:10px 0}
+#sceneHelp code{font:13px/1.5 var(--mono);color:var(--accent)}
+#sceneHelpClose{width:32px;min-height:32px;padding:0;border:0;background:none;color:var(--sub);font-size:22px}
+#sceneHelpClose:hover{background:var(--hover)}
+#settings #railScroll,#settings #railDock{padding:0 var(--pad);border:0;border-radius:0;min-height:0;overflow:auto;scrollbar-width:thin}
+body.manualMode main #settings #railScroll,main #settings #railScroll{display:block!important;max-height:none;flex:1}
+main #settings #railDock{flex:none;max-height:34dvh;background:var(--bar)}
+#settings #task,#settings #task.folded{border:0;margin:0;padding:0}
+#settings #task:not(.folded):has(#taskBody:not([hidden])){padding-bottom:var(--settings-pad)}
+#settings #task .blockContents{height:auto;max-height:none;overflow:visible}
+#task #taskSummary{font-size:13px}
+#runBar{flex:none;padding:6px var(--pad) 14px;background:var(--bar)}
+body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainCountHint:empty,#amountHelp:empty{display:none}
+#plainAmount,#amount{padding-top:10px;border-top:1px solid var(--line);margin-bottom:12px}
+#enqueue{display:flex;width:100%;align-items:center;justify-content:center;gap:9px;min-height:44px;background:var(--launch,#b63f46);border:0;color:white;font-size:14px;font-weight:600;padding:8px 12px}
+#enqueue:hover:enabled{background:var(--launch-hover,#a5343c)}
+#enqueue:active:enabled{background:var(--launch-active,#932d35)}
+#enqueue svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#enqueue[data-queued=false] svg{fill:currentColor;stroke:none}
+#launchAmount:not(:empty){border-left:1px solid #fff5;padding-left:12px;margin-left:3px;font-size:13px;font-weight:500;white-space:nowrap}
+#task #taskControls,#task #taskControls button{margin-top:0}
+#settings #task #taskDetail{font-size:12px;margin:0}
+#settings :is(#plainMode,#labMode,#batchMode){display:block;width:100%;text-overflow:ellipsis}
+#settings #formatOptions{margin-top:12px}
+#settings #hiGroup>.blockHead{white-space:nowrap}
+#settings #hiGroup #estimate{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#settings #taskFrame{margin-top:4px;padding:0;background:none}
+#task #taskSummary{margin:0 0 4px}
+#task #taskIcon,#task #path,#task #outputFigure,#task #file,#task #taskIdle,#task #taskLinks,#task #labTask,#task #repeatTask{display:none}
+#task #taskPictures:not(:has(#sourceFigure:not([hidden]))){display:none}
+#task #taskControls{margin-top:8px}
+#task #taskControls button{flex:auto;min-height:32px;padding:4px 8px}
+#task #taskDetail{font-size:12px}
+#settings #seriesParams{padding:0}
+#settings #seriesParams>.blockContents>.foldable,#settings :is(#plainParams,#labParams,#plainModeBox,#labModeBox,#launchBlock){
+ margin:0;padding:0;border:0;border-bottom:1px solid var(--line);
+ &:not(.folded){padding-bottom:var(--settings-pad)}
+ &#launchBlock{padding-top:var(--settings-pad)}
+ &:has(:is(#plainExtra,#labExtra):not([hidden])>details:last-child:not([open])){padding-bottom:0}
+}
+#settings :is(#hiGroup,#plainModeBox,#labModeBox) fieldset{margin:0;padding:0;min-width:0;border:0}
+#settings :is(input,select):not([type=checkbox],[type=radio]){margin-top:4px}
+:is(#settings,#workspace) .loraTools>select{margin-top:0}
+#settings #test{width:100%;min-height:28px;padding:2px 8px;font-size:13px}
+#settings :is(#amountHelp,#formatHint){font-size:12px}
+#settings :is(#formatBlock,#plainParams,#labParams)>.blockContents>.row:first-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.frameFormats{display:grid;grid-column:1/-1;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.frameFormats button{
+ display:grid;place-items:center;gap:4px;padding:7px 0 5px;min-width:0;
+ color:var(--sub);font:12px/16px var(--mono);border-radius:7px
+}
+.frameFormats b{display:grid;place-items:center;height:18px;color:var(--accent)}
+.frameFormats i{border:1.5px solid currentColor;background:var(--tint);border-radius:3px}
+.frameFormats button:enabled:hover{color:var(--text);border-color:var(--accent)}
+#settings #launchBlock{border:0}
+#settings #launchBlock>.blockContents{height:auto;max-height:none;overflow:visible}
+#labParams.hiresOnly+#labModeBox :is(#labMode,label[for=labMode]){display:none}
+#settings .row,#workspace :is(#plainForm,#labForm) .row{flex-wrap:wrap}
+#settings .row>label{min-width:76px}
+#settings select,#settings .loraPanel{max-width:100%;min-width:0}
+#settings #quickCounts button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
+#studioProjects{width:min(640px,95vw);padding:20px;border-radius:16px;border:1px solid var(--edge);background:var(--panel);color:var(--text)}
+#studioProjects .between button{display:flex;padding:8px}
+#studioProjects svg:not(.glyph){width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6}
+#studioProjects #projectBar{display:block!important;margin:12px 0 0;padding:0;border:0}
+#studioProjects .projectTools{display:flex;align-items:center;flex-wrap:wrap;gap:10px 8px}
+#studioProjects .projectTools label{flex:1 0 100%}
+#studioProjects #projectBar .projectTools b{display:none}
+#studioProjects #projectStatus{margin-top:8px}
+#studioProjects #projectStatus:empty{display:none}
+#studioStage{display:grid;grid-template-rows:56px minmax(0,1fr) auto auto auto;min-width:0;background:var(--page);container-type:inline-size}
+#stageHead{background:var(--bar)}
+#stageTitle,#liveTitle{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studioStage.showLive :is(#stageTitle,#stageEmpty,#imageScroll,#frameTools,#stageNext){display:none!important}
+#studioStage.showLive #studioStrip button[aria-current=true]{outline:0}
+#liveTitle::before,#followLive::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:9px;vertical-align:2px}
+#liveCanvas{color:var(--muted);font-size:14px}
+#liveStatus{padding:10px var(--pad) 14px;background:var(--bar);border-top:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
+.liveRow{display:flex;align-items:baseline;color:var(--muted);gap:10px;line-height:20px;flex-wrap:wrap}
+#livePhase{font-weight:600;color:var(--text)}
+#liveStep{margin-left:auto}
+#livePercent{color:var(--accent);min-width:4ch;text-align:right}
+#liveBar{display:block;width:100%;height:4px;appearance:none;border:none;border-radius:4px;overflow:hidden;margin:8px 0 0;background:var(--line)}
+#liveBar::-webkit-progress-bar{background:var(--line)}
+#liveBar::-webkit-progress-value{background:var(--accent);transition:width .25s ease}
+#liveBar:indeterminate::-webkit-progress-bar{background:linear-gradient(90deg,var(--line),var(--accent),var(--line));background-size:200% 100%;animation:waitingPreview 2s linear infinite}
+@keyframes waitingPreview{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){#liveBar:indeterminate::-webkit-progress-bar{animation:none}}
+#studioStage #followLive:not([hidden]){justify-self:center;margin:0 auto 6px;padding:4px 12px;border:1px solid var(--edge);background:var(--bar);color:var(--text)}
+@container(max-width:340px){#liveEta{display:none}.liveRow{gap:6px}}
+#canvasArea{display:grid;min-height:0;min-width:0;position:relative;place-items:center;outline-offset:-2px}
+#stageEmpty{text-align:center;padding:16px}
+#stageEmpty img{width:72px;margin-bottom:12px}
+#stageEmpty .row{justify-content:center;margin-top:16px;flex-wrap:wrap}
+#stageEmpty button,#previewActions button{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;font-size:13px}
+#imageScroll,#liveCanvas{position:absolute;inset:12px 16px;display:grid;place-items:center;grid-template:100% / 100%;container-type:size;overflow:clip;user-select:none}
+:is(#imageScroll,#liveCanvas) img{width:min(100%,100cqh * var(--preview-ratio,1));height:auto;min-width:0;min-height:0;transform:var(--preview-transform,none)}
+:is(#imageScroll,#liveCanvas).magnified img{cursor:grab;touch-action:none}
+:is(#imageScroll,#liveCanvas).panning,:is(#imageScroll,#liveCanvas).panning img{cursor:grabbing}
+#studioStage #canvasArea .frameStep{
+ position:absolute;inset-block:0;width:68px;height:100%;padding:0;border-radius:0;
+ color:var(--text);touch-action:manipulation;user-select:none
+}
+#stageBack{left:0}#stageNext{right:0}
+#studioStage .frameStep:disabled{display:none!important}
+#canvasArea .frameStep svg{
+ width:36px;height:46px;max-height:100%;padding:0 4px;stroke-width:1.75;
+ background:color-mix(in srgb,var(--bar) 68%,transparent);border-radius:11px;opacity:.6
+}
+#canvasArea .frameStep:is(:hover,:focus-visible) svg{background:color-mix(in srgb,var(--control) 88%,transparent);opacity:1}
+#canvasArea .frameStep:focus-visible{outline:none}
+#canvasArea .frameStep:focus-visible svg{outline:2px solid var(--accent);outline-offset:2px}
+#canvasArea .frameStep:active svg{background:var(--hover);color:var(--accent)}
+@media(hover:hover){
+ #canvasArea:not(:hover) .frameStep:not(:focus-visible) svg{opacity:0}
+}
+@media(prefers-reduced-motion:no-preference){
+ #canvasArea .frameStep svg{transition:opacity .15s ease}
+}
+@container(max-width:480px){
+ #studioStage #canvasArea .frameStep{width:52px}
+ #canvasArea .frameStep svg{width:32px;height:42px}
+}
+#frameTools{gap:12px;height:auto;min-height:48px;justify-content:start;padding-block:4px;border:0;flex-wrap:wrap}
+#frameTools span,#frameTools #copySeed{font-size:13px}
+#frameTools :is(#copySeed,#imageSize){font-family:var(--mono);color:var(--sub)}
+#previewActions{display:flex;gap:8px;align-items:center;white-space:nowrap;margin-left:auto;max-width:100%;flex-wrap:wrap}
+#previewActions #frameUpscale{color:var(--accent);background:var(--tint)}
+#previewActions #frameUpscale:hover{border-color:var(--accent)}
+#previewActions #frameTrash{padding-inline:9px}
+#studioStage #frameTrash:hover:enabled{color:var(--accent)!important;background:var(--tint)!important;border-color:var(--accent)}
+#studioStrip{position:relative;display:flex;gap:12px;justify-content:safe center;padding:12px 16px;overflow:auto;scrollbar-width:thin;background:var(--bar);border-top:1px solid var(--line)}
+#studioStrip button{position:relative;flex:none;width:clamp(56px,8vh,92px);aspect-ratio:1;border:0;padding:0;min-height:0;overflow:hidden;border-radius:6px}
+#studioStrip img{display:block;width:100%;height:100%;object-fit:cover}
+#studioStrip span{position:absolute;left:4px;bottom:4px;border-radius:4px;padding:0 4px;color:white;background:#101113cc;font-size:12px}
+#studioStrip button[aria-current=true]{outline:2px solid var(--accent);outline-offset:3px}
+#studioStrip button:focus-visible{box-shadow:0 0 0 5px var(--text)}
+body:not(.noSettings,.viewOnly) :is(#studioStage,#vidResults) #showSettings,
+body:not(.noEditor,.viewOnly) :is(#studioStage,#vidResults) #showEditor{display:none}
+body:is(.noSettings,.viewOnly){--right:0px}
+body:is(.noEditor,.viewOnly){--left:0px}
+body:is(.noEditor,.viewOnly) #workspace,body:is(.noSettings,.viewOnly) main #settings{display:none}
+body:not(.videoMode) #vidResults{display:none}
+body.videoMode #vidResults{margin:0;border:0;border-radius:0;overflow:auto;background:var(--page)}
+#vidResults>.between:first-child{gap:8px;flex-wrap:wrap}
+#vidResults>.between:first-child h2{margin-right:auto}
+#vidResults :is(#showEditor,#showSettings){display:inline-flex;align-items:center;justify-content:center;min-height:32px;width:32px;padding:4px}
+#vidResults :is(#showEditor,#showSettings) svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6}
+body:not(.videoMode) #workspace #randomPanel>.editor{padding-block:8px}
+#workspace #randomPanel .blockHead>:is(h1,h2){gap:6px}
+#scenePanel .sceneRow .sceneEdit .sceneCount{color:var(--muted);background:none;padding:0}
+body.videoMode:has(#vidResults:not([hidden])) #studioStage{display:none}
+#vidPlayer{max-height:72dvh}
+#vidLoras :is(select,input){margin:0;min-width:0;width:100%}
+#vidLoras #vidLoraHint,#vidLoraCount{font-size:13px;font-weight:400;color:var(--muted)}
+#vidLoras #vidLoraHint{margin:8px 0 0;line-height:1.45}
+#vidLoras .vidLoraRow{display:grid;grid-template-columns:minmax(0,1fr) 30px;align-items:center;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#vidLoras .vidLoraName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+#vidLoras .vidLoraName.problem{color:var(--danger)}
+#vidLoras .vidLoraRemove{padding:0;min-height:30px;font-size:19px;border:0;background:transparent;color:var(--muted)}
+#vidLoras .vidLoraRemove:hover{background:var(--hover);color:var(--danger)}
+#vidLoras .vidLoraParams{display:flex;flex-wrap:wrap;gap:8px 16px;grid-column:1/-1}
+#vidLoras .vidLoraParams label{display:flex;align-items:center;gap:8px;color:var(--sub);min-width:0}
+#vidLoras .vidLoraStage{width:116px}
+#vidLoras .vidLoraWeight{width:82px}
+#vidResults #vidPlayer+.between,#vidResults #vidPlayer+.between .row{flex-wrap:wrap}
+#vidResults #vidPlayer+.between .row{margin-left:auto}
+@container(max-width:490px){
+ #previewActions{width:100%;justify-content:center}
+ #previewActions button{padding-inline:8px}
+}
+@container(max-width:660px){#frameGallery span{display:none}}
+@container(max-width:330px){#frameUpscale svg{display:none}}
+@container(max-width:540px){#imageSize{display:none}#stageHead{padding:0 8px;gap:0}#stageTitle{font-size:13px}}
+.widthGrip{grid-row:1;align-self:stretch;width:10px;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;z-index:5;outline:none}
+#leftGrip{grid-column:1;justify-self:end;transform:translateX(70%)}
+#rightGrip{grid-column:3;justify-self:start;transform:translateX(-70%)}
+.widthGrip::before{content:"";height:36px;width:3px;background:var(--muted);opacity:.5;border-radius:4px}
+.widthGrip:is(:hover,:focus-visible,.moving)::before{background:var(--accent);opacity:1;height:100%;width:2px}
+body.sizingWidth,body.sizingWidth *{cursor:col-resize!important;user-select:none!important}
+/* Keep the active separator mounted until pointer capture ends. */
+body:is(.noEditor,.viewOnly) #leftGrip:not(.moving),body:is(.noSettings,.viewOnly) #rightGrip:not(.moving){display:none}
+body.noEditor #leftGrip.moving,body.noSettings #rightGrip.moving{opacity:0}
+@media(max-width:1100px){#settingsHead h2{font-size:14px}}
+@media(max-width:960px){
+ .widthGrip{display:none}
+ body main{display:flex;flex-direction:column;height:auto}
+ #workspace,body main #settings{overflow:visible;border:none}
+ #studioStage,#vidResults{height:76dvh;min-height:400px;order:-1}
+ #workHead,#settingsHead{background:var(--panel);position:sticky;top:0;z-index:4}
+ body main #settings #railDock{max-height:none}
+ #foldEditor,#foldSettings{display:none}
+ body.viewOnly #studioStage{height:100dvh}
+}
+
+
+button:is(.link,.mapLink):enabled:hover{
+ background:transparent;border-color:transparent;box-shadow:none;text-decoration:underline
+}
+/* Keep the gallery tabs and refresh/close controls fixed when trash actions appear. */
+#gallery .galleryHead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#gallery .galleryHead>.between{display:contents}
+#galleryTitle{margin-right:8px}
+#galleryModes{margin-right:auto}
+#gallery .galleryTools{margin:0}
+#gallery .galleryHead .row{order:2}
+#gallery .galleryHead .row{flex-wrap:wrap;gap:8px}
+#gallery #galleryUpscale{color:var(--accent);border-color:transparent;background:var(--tint);white-space:nowrap;font-weight:600}
+#gallery #galleryUpscale:enabled:hover{border-color:var(--accent)}
+#gallery .thumb[aria-pressed]::before{
+ content:"";position:absolute;top:10px;left:10px;width:22px;height:22px;display:grid;place-items:center;
+ border-radius:6px;border:1px solid #ffffffac;background:#161619d9;color:#18181a;font-size:16px;font-weight:700
+}
+#gallery .thumb[aria-pressed]{outline:none}
+#gallery .thumb[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+#gallery .thumb[aria-pressed=true]::before{content:"✓";background:var(--accent);border-color:var(--accent);color:var(--on)}
+#gallery .thumb[aria-pressed]:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+#upscaleBrowse:not([hidden]){display:flex;align-items:center;gap:10px;margin-top:6px;font-size:13px;font-variant-numeric:tabular-nums}
+#upscaleBrowse button{min-height:28px;width:30px;padding:0;font-size:19px}
+#upscaleForm[inert]{cursor:progress}
+#viewerBar button[aria-haspopup=dialog]{color:var(--accent)}
+@media(max-width:1500px){#viewerBar #frameActions span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}}
+#gallery #emptyTrash{white-space:nowrap}
+@media(max-width:940px){
+ #galleryTitle{margin-right:auto}
+ #galleryModes{order:3;flex:1 0 100%;margin:0}
+ #galleryModes button{flex:1}
+}
+@media(max-width:520px){
+ #gallery .galleryHead{gap:8px}
+ #gallery .galleryTools{order:4;flex:1 0 100%}
+ #gallery #emptyTrash{width:100%}
+}
+
+#workspace,#railScroll{overflow-anchor:none}
+#settings :is(#plainLaunch,#vidLaunch){padding-bottom:12px;margin:0}
+#settings>.heightGrip{position:relative;flex:none;height:10px;background:var(--bar);border-top:1px solid var(--line)}
+main #settings #railDock.sized{height:var(--block-height);max-height:max(52px,100dvh - 240px)}
+body[data-mode="1"] main #settings #railDock.sized{max-height:max(52px,100dvh - 360px)}
+@media(max-width:960px){
+ #settings>.heightGrip{display:none}
+ body main #settings #railDock.sized{height:auto;max-height:none}
+}

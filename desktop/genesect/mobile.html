@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Галерея · Genesect</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/mobile.css">
+<script defer src="/mobile.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" class="icons"><defs>
+ <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></symbol>
+ <symbol id="back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+ <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</defs></svg>
+<main id="gate">
+ <form id="login">
+  <img src="/icon.svg" width="55" height="50" alt="Genesect">
+  <h1>Галерея по Wi-Fi</h1>
+  <p>Введите PIN-код из настроек галереи на компьютере.</p>
+  <input id="pin" aria-label="PIN-код" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="off" placeholder="000000">
+  <button id="submit">Открыть галерею</button>
+  <p role="alert" id="loginError"></p>
+ </form>
+</main>
+<main id="library" hidden>
+ <header>
+  <div class="row"><img alt="" src="/icon.svg" width="34" height="34"><h1>Галерея</h1>
+   <button id="logout" aria-label="Выйти"><svg><use href="#exit"/></svg></button>
+  </div>
+  <select id="project" aria-label="Проект"></select>
+  <nav class="row"><button id="photos" aria-pressed="true">Изображения</button><button id="videos" aria-pressed="false">Видео</button><span id="count"></span></nav>
+ </header>
+ <p id="offline" role="status" hidden>Связь с компьютером потеряна. Повторяем подключение…</p>
+ <div id="grid"></div>
+ <p id="empty" hidden></p>
+</main>
+<dialog id="viewer">
+ <div class="row">
+  <button id="dismiss" aria-label="К галерее"><svg><use href="#back"/></svg></button>
+  <span id="position"></span>
+  <button id="details" aria-label="Данные кадра"><svg><use href="#info"/></svg></button>
+  <a id="download" download aria-label="Скачать оригинал"><svg><use href="#save"/></svg></a>
+ </div>
+ <div id="stage"></div>
+ <footer class="row">
+  <button id="previous" aria-label="Назад"><svg><use href="#back"/></svg></button>
+  <span id="date"></span>
+  <button id="next" aria-label="Вперёд"><svg><use href="#back"/></svg></button>
+ </footer>
+</dialog>
+<dialog id="sheet">
+ <div class="row"><h2>Параметры</h2><button id="hide" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <dl id="params"></dl>
+ <h2>Промпт</h2><p id="prompt"></p>
+</dialog>
+</body></html>
