@@ -12,6 +12,13 @@ import release_sources as sources
 
 
 class PublishTests(unittest.TestCase):
+    def test_showcase_allows_only_flat_jpg_paths(self):
+        sources.check_path("assets/showcase/fox-a.jpg")
+        for path in ("assets/showcase/other/file.jpg", "assets/showcase/.env", "assets/showcase/a.py",
+                     "assets/showcase/../other.jpg", "assets/private/file.jpg"):
+            with self.assertRaises(ValueError):
+                sources.check_path(path)
+
     def test_check_files_are_allowed_individually(self):
         for path in (".editorconfig", ".github/workflows/check.yml", "Check.cmd"):
             sources.check_path(path)

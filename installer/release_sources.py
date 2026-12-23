@@ -41,6 +41,8 @@ def check_path(name):
         return
     if re.fullmatch(r"assets/[a-z0-9-]+\.(png|jpg|svg)", name):
         return
+    if re.fullmatch(r"assets/showcase/[a-z0-9-]+\.jpg", name):
+        return
     if re.fullmatch(r"desktop/genesect/styles/[a-z0-9-]+\.webp", name):
         return
     if ((len(path.parts) > 1 and not name.startswith(("desktop/", "installer/")))

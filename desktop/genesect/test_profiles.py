@@ -28,6 +28,7 @@ def weights(tensors, meta=None):
 
 ANIMA = {"prefix.blocks.0.mlp.layer1.weight":[1], "prefix.llm_adapter.blocks.0.cross_attn.q_proj.weight":[1]}
 MOSS = {"shared_block_modulation.weight":[1], "layers.0.proj.ffn_up_gate.weight":[1]}
+KREA = {"txtfusion.projector.weight":[1], "first.weight":[1]}
 SD = {"model.diffusion_model.input_blocks.0.0.weight":[320,4,3,3]}
 
 
@@ -128,6 +129,61 @@ class ImageProfileTests(unittest.TestCase):
         available = dict(text_encoder=[file.name], vae=[])
         self.assertEqual(comfy.components("anima",comfy.model_dirs(),available)["text_encoder"], [file.name])
         self.assertFalse(comfy.components("moss_image",comfy.model_dirs(),available)["text_encoder"])
+
+    def test_krea_turbo_and_raw(self):
+        self.enable("krea2")
+        for variant, steps, cfg in [("turbo",8,1), ("raw",52,3.5)]:
+            file = self.model("krea2_"+variant+"_custom", KREA)
+            data = dict(checkpoint=file.name, size="1024x1024", prompt="p", negative_prompt="blur",
+                        seed=7, shift=4.5, loras=[dict(id="ink",weight=1)])
+            self.assertNotIn("shift", comfy.resolve(data))
+            graph, size = comfy.build(data, "test", None, {"ink":"krea2_ink.safetensors"})
+            self.assertEqual(size,(1024,1024))
+            self.assertEqual(graph["base"]["class_type"], "UNETLoader")
+            self.assertEqual(graph["encoder"]["inputs"]["type"], "krea2")
+            self.assertEqual(graph["empty"]["class_type"], "EmptyLatentImage")
+            self.assertNotIn("shift",graph)
+            self.assertIn("LoraLoaderModelOnly", [n["class_type"] for n in graph.values()])
+            self.assertEqual(graph["neg"]["class_type"], "ConditioningZeroOut" if cfg == 1 else "CLIPTextEncode")
+            sample = graph["sample"]["inputs"]
+            self.assertEqual((sample["steps"],sample["cfg"],sample["sampler_name"],sample["scheduler"]),
+                             (steps,cfg,"euler","simple"))
+            with self.assertRaisesRegex(ValueError, "ControlNet"):
+                comfy.build(dict(data,controls=[{"model":"test"}]), "test", None, {})
+
+    def test_krea_components_and_pack(self):
+        pack = profiles.inventory(self.home, self.checkpoints.parent)["krea2"]
+        self.assertEqual(len(pack["checkpoint"]), 9)
+        self.assertEqual(len(pack["text_encoder"]), 3)
+        self.assertEqual(pack["vae"][0]["id"], "vae")
+        vae = self.model("qwen_image_vae", {"conv2.weight":[16,16,1,1,1], "decoder.conv1.weight":[1]})
+        for arch in ("krea2", "anima"):
+            self.assertTrue(profiles.compatible(vae, arch, "vae"))
+        for width in (2560,4096):
+            encoder = self.model(str(width), {"model.visual.deepstack_merger_list.0.norm.weight":[1],
+                                              "model.visual.merger.linear_fc2.weight":[width,4096]})
+            self.assertEqual(profiles.compatible(encoder, "krea2", "text_encoder"), width==2560)
+            self.assertFalse(profiles.compatible(encoder, "anima", "text_encoder"))
+
+    def test_krea_preset_reuses_vae_and_queues_selected_variant(self):
+        vae = self.checkpoints.parent / "vae/qwen_image_vae.safetensors"
+        vae.parent.mkdir()
+        vae.write_bytes(weights({"conv2.weight":[16,16,1,1,1], "decoder.conv1.weight":[1]}))
+        ids = ["krea2_turbo_mxfp8", "qwen3vl_4b_fp8_scaled"]
+        with patch.dict(profiles.FILES["vae"], size=vae.stat().st_size), patch.object(self.catalog,"start_install") as install:
+            self.catalog.command("install", dict(architecture="krea2", ids=ids+["vae"]), self.root)
+            self.assertEqual(install.call_args.args[0], [(self.root / profiles.FILES[key]["path"],profiles.FILES[key])
+                                                        for key in ids])
+        model = self.model("renamed", KREA)
+        self.catalog.remember_source(model, profiles.FILES[ids[0]])
+        self.enable("krea2")
+        for action in ("/manual/start", "/start"):
+            request = dict(checkpoint=model.name, prompt="lamp", template="lamp", w=1024, h=1024, count=2)
+            opts = app.prepare_job(action, request)["data"]["options"]
+            self.assertEqual((opts["architecture"],opts["variant"],opts["steps"],opts["guidance"]),
+                             ("krea2","turbo",8,1))
+            self.assertEqual(opts["vae"], vae.name)
+            self.assertEqual(opts["text_encoder"], Path(profiles.FILES[ids[1]]["path"]).name)
 
     def test_anima_missing_and_turbo(self):
         file = self.model("renamed", ANIMA, {"modelspec.title":"Turbo"})

@@ -428,13 +428,8 @@ export function mountScenes(ui) {
       ...(row.dataset.cover ? { cover: row.dataset.cover } : {}),
       ...(row.controlDraft.length
         ? {
-            // Unopened scenes have no mounted selects to update on checkpoint changes.
-            controls: row.controlsMounted
-              ? row.controlDraft
-              : row.controlDraft.map((c) => ({
-                  ...c,
-                  model: ui.controlModel(c.kind, c.model) || c.model,
-                })),
+            // A saved model is part of the scene's identity. Resolve automatic choices only for generation.
+            controls: row.controlDraft,
           }
         : {}),
       ...(row.controlDraft.length && row.querySelector('.sceneFit').checked ? { control_fit: true } : {}),

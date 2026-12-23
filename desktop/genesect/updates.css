@@ -1,0 +1,54 @@
+/* Shared by the shell dialog and the settings iframe. */
+#updateControls{
+ --note-text:var(--soft,var(--sub));--note-muted:var(--dim,var(--muted));
+ --note-bg:var(--nav,var(--field));font:14px/1.5 "Segoe UI",system-ui,sans-serif;
+}
+#updateControls .upOptions{gap:10px 16px;margin-bottom:16px}
+#upCurrent{font-weight:600;margin-right:auto}
+#updateControls label{display:flex;align-items:center;gap:7px;margin:0;color:var(--note-text);cursor:pointer;font-size:13px}
+#upAuto{margin:0;width:15px;height:15px;accent-color:var(--accent)}
+#upInfo{
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 12px;
+ padding:13px 15px;border:1px solid var(--line);border-radius:11px;background:var(--note-bg);
+ overflow-wrap:anywhere;--signal:var(--accent);
+}
+#upInfo:is([data-phase=available],[data-phase=ready],[data-phase=downloading]){
+ background:linear-gradient(110deg,var(--tint),var(--note-bg));
+ border-color:color-mix(in srgb,var(--accent) 25%,var(--line));
+}
+#upInfo[data-phase=error]{--signal:light-dark(#a12e31,#ff9994)}
+#upSymbol{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--signal) 14%,transparent);color:var(--signal)}
+#updateControls svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#upStatus{font-size:15px;font-weight:600;line-height:1.35}
+#upSize{color:var(--note-muted);font-size:13px;max-width:175px;text-align:right;font-variant-numeric:tabular-nums}
+#upProgress{grid-column:2/-1;width:100%;height:7px;margin:6px 0 0;accent-color:var(--accent)}
+#updateControls .releaseNotes{overflow-wrap:anywhere;color:var(--note-text);line-height:1.55;user-select:text}
+#updateControls .releaseNotes:not(:empty){padding:16px 4px 19px}
+#updateControls .releaseNotes p{font:inherit;color:inherit;white-space:pre-line;margin:12px 0 0}
+#updateControls .releaseNotes h3{display:flex;align-items:center;gap:9px;color:var(--text);font:600 16px/1.4 "Segoe UI",system-ui,sans-serif;margin:20px 0 9px}
+#updateControls .releaseNotes h3 svg{color:var(--accent);background:var(--tint);border-radius:7px;width:26px;height:26px;padding:5px}
+#updateControls .releaseNotes > :first-child{margin-top:0}
+#updateControls .releaseNotes ul{list-style:disc;margin:0;padding:0 0 0 24px}
+#updateControls .releaseNotes li{padding-left:3px;margin:0}
+#updateControls .releaseNotes li+li{margin-top:7px}
+#updateControls .releaseNotes li::marker{color:var(--accent)}
+#updateControls .releaseNotes strong{font-weight:600;color:var(--text)}
+#updateControls .releaseNotes code{font:13px Consolas,monospace;color:var(--text);background:var(--hover);padding:1px 5px;border-radius:4px}
+#updateControls #upHistory{border-top:1px solid var(--line);padding:0;margin:0}
+#upHistory summary{display:flex;align-items:center;gap:10px;list-style:none;padding:13px 4px;cursor:pointer;font-size:14px;font-weight:600;color:var(--note-text)}
+#upHistory summary::-webkit-details-marker{display:none}
+#upHistory summary::after{content:"";flex:none;width:7px;height:7px;margin:0 5px 0 auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+#upHistory[open]>summary::after,#upHistory details[open]>summary::after{transform:translateY(-2px) rotate(45deg)}
+#upHistory summary:is(:hover,:focus-visible),#upHistory details[open]>summary{color:var(--accent)}
+#upHistory time{font-weight:400;font-size:13px;color:var(--note-muted)}
+#upHistory details{border-top:1px solid var(--line);margin:0;padding:0}
+#upHistory details summary::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#updateControls #upHistory .releaseNotes{margin-left:7px;border-left:1px solid var(--line);padding:2px 6px 20px 16px}
+#updateControls .upBottom{border-top:1px solid var(--line);padding-top:15px}
+#upInfo:has(+.upScroll #upNotes:empty + #upHistory[hidden]){margin-bottom:16px}
+@media(max-width:600px){
+ #upInfo{grid-template-columns:auto minmax(0,1fr)}
+ #upSymbol{grid-row:1/3}
+ #upSize{grid-column:2;text-align:left;max-width:none}
+ #updateControls .upOptions label{order:1}
+}

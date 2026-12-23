@@ -19,13 +19,15 @@ MOSS_EDIT_FILE = dict(
 )
 KINDS = {"checkpoint": "checkpoints", "text_encoder": "text_encoders", "vae": "vae"}
 PACKS = {
+    "krea2": dict(checkpoint=[k for k in FILES if k.startswith(("krea2_turbo_", "krea2_raw_"))],
+                  text_encoder=[k for k in FILES if k.startswith("qwen3vl_4b_")], vae=["vae"]),
     "anima": dict(checkpoint=["aesthetic", "base", "turbo"], text_encoder=["encoder"], vae=["vae"]),
     "moss_image": dict(checkpoint=[k for k in FILES if k.startswith("moss_image_")],
                        text_encoder=[k for k in FILES if k.startswith("qwen3.5_9b_")],
                        vae=[k for k in FILES if k.startswith("flux2-vae")]),
 }
 PROMPTS = {"legacy": "Illustrious / NoobAI", "pony": "Pony", "sdxl": "SDXL",
-           "sd15": "SD 1.5", "anima": "Anima", "moss_image": "MOSS-Image"}
+           "sd15": "SD 1.5", "anima": "Anima", "moss_image": "MOSS-Image", "krea2": "Krea 2"}
 
 
 def defaults(side, steps, guidance, sampler="euler", scheduler="simple", **options):
@@ -57,6 +59,10 @@ def paired(first, second):
 
 
 PROFILES = {
+    "krea2": profile("Krea 2", paired("txtfusion.projector.weight", "first.weight"),
+                     ["krea2"], defaults(1024, 8, 1), clip_type="krea2", control=False,
+                     channels=16, pixels=(1024, 2048),
+                     variants={"turbo": defaults(1024, 8, 1), "raw": defaults(1024, 52, 3.5)}),
     "anima": profile("Anima", paired("blocks.0.mlp.layer1.weight", "llm_adapter.blocks.0.cross_attn.q_proj.weight"),
                      ["anima"], defaults(1024, 35, 4.5, "er_sde", shift=3), clip_type="stable_diffusion",
                      channels=16, pixels=(512,1536), variants={"base": defaults(1024, 35, 4.5, "er_sde", shift=3),
@@ -99,7 +105,8 @@ def output_size(architecture, width, height, upscale=None):
 def family(text):
     for pattern, key in [(r"illustrious|noobai|noob.ai|_ilv\d", "legacy"), ("pony", "pony"),
                          ("juggernaut|sdxl|stable.diffusion.xl", "sdxl"), ("sd.?1[._ ]?5|stable.diffusion.v1", "sd15"),
-                         (r"anima(?:\b|_)", "anima"), ("moss.image", "moss_image")]:
+                         (r"anima(?:\b|_)", "anima"), ("moss.image", "moss_image"),
+                         (r"krea[ ._-]*2(?!\d)", "krea2")]:
         if re.search(pattern, text, re.I):
             return key
     return ""
@@ -162,21 +169,27 @@ def component_signature(path, size, modified, inode):
         return "anima", "model_patches"
     if "model.layers.0.self_attn.q_norm.weight" in t and shape("model.layers.0.post_attention_layernorm.weight") == [1024]:
         return "anima", "text_encoder"
+    if ("model.visual.deepstack_merger_list.0.norm.weight" in t
+            and shape("model.visual.merger.linear_fc2.weight")[:1] == [2560]):
+        return "krea2", "text_encoder"
     if "model.language_model.layers.0.linear_attn.A_log" in t and shape("model.language_model.layers.0.input_layernorm.weight") == [4096]:
         return "moss_image", "text_encoder"
     if "bn.running_mean" in t and shape("decoder.conv_in.weight")[1:2] == [32]:
         return "moss_image", "vae"
-    # Wan 2.1 shares the shape, but the official Anima workflow specifies Qwen Image.
+    # Wan 2.1 shares the shape. Anima and Krea 2 both use Qwen Image.
     if (shape("conv2.weight") == [16,16,1,1,1] and "decoder.conv1.weight" in t
             and (size == FILES["vae"]["size"] or "qwen" in path.name.casefold())):
-        return "anima", "vae"
+        return "qwen_image", "vae"
     return None
 
 
 def compatible(path, arch, kind):
     try:
         stat = path.stat()
-        return component_signature(path, stat.st_size, stat.st_mtime_ns, stat.st_ino) == (arch, kind)
+        signature = component_signature(path, stat.st_size, stat.st_mtime_ns, stat.st_ino)
+        if kind == "vae" and arch in ("anima", "krea2"):
+            return signature == ("qwen_image", "vae")
+        return signature == (arch, kind)
     except (OSError, ValueError, TypeError, AttributeError, RecursionError):
         return False
 
@@ -250,7 +263,8 @@ def describe(path, name, hub=""):
                 r"anime[-_]screenshots|amanesse", name, re.I) else spec["prompts"][0]), "fallback"
     return dict(architecture=arch, label=spec["label"], variant=variant, prompt_profile=prompt,
                 confidence=certainty, prompts=spec["prompts"], features=spec["features"],
-                pixels=spec["pixels"], multiple=spec["multiple"], max_side=MAX_SIDE, upscale_limit=UPSCALE_LIMIT,
+                pixels=(512, 1024) if (arch, variant) == ("krea2", "raw") else spec["pixels"],
+                multiple=spec["multiple"], max_side=MAX_SIDE, upscale_limit=UPSCALE_LIMIT,
                 defaults=spec["variants"].get(variant, spec["defaults"]))
 
 
@@ -280,6 +294,13 @@ def inventory(home, shared):
                                     and inspect(p)[0] == arch for p in candidates)
                 else:
                     installed = any(compatible(p, arch, kind) for p in candidates)
-                entries.append(dict(id=key, name=name, size=item["size"], installed=installed))
+                entry = dict(id=key, name=name, size=item["size"], installed=installed)
+                if arch == "krea2" and kind in ("checkpoint", "text_encoder"):
+                    _, variant, quant = key.split("_", 2)
+                    label = {"turbo": "Krea 2 Turbo", "raw": "Krea 2 RAW", "4b": "Qwen3-VL 4B"}[variant]
+                    entry["label"] = label + " · " + quant.replace("_", " ").upper()
+                    if kind == "checkpoint":
+                        entry["defaults"] = PROFILES[arch]["variants"][variant]
+                entries.append(entry)
     return result
 

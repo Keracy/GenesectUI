@@ -12,6 +12,11 @@ import genesect_openai as cloud
 
 # Soft word targets per complete image and response token ceilings per variant.
 STYLES = {
+    "krea2": (110, 520,
+              "Use natural English sentences. State the visual medium, subject and action first. "
+              "Describe placement, camera angle, lighting, texture and color with concrete details. "
+              "Preserve requested lettering exactly in quotes. Avoid tag lists, quality scores and weights.",
+              "Use only specific unwanted visual traits in plain language."),
     "sd15": (32, 180, "Lead with the subject. Use compact comma-separated visual keywords, one pose, one setting and a medium. Avoid nested weights.",
              "Short artifact keywords relevant to this subject."),
     "sdxl": (65, 300, "Use a natural caption with concrete keywords. Establish subject, composition, focal length or medium, light and surface detail. Avoid tag scores.",

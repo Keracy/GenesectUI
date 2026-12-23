@@ -108,6 +108,7 @@ def main(root):
     (comfy.CHECKPOINT_DIR / ANIMA).write_bytes(len(header).to_bytes(8, "little") + header)
     comfy.choices = lambda node, field: {
         "KSampler": [comfy.DEFAULT_SAMPLER, "euler", "er_sde"],
+        "LoraLoader": ["ink_sdxl.safetensors", "line_anima.safetensors"],
         "CLIPLoader": COMPONENTS["text_encoder"] + ANIMA_PARTS["text_encoder"],
         "VAELoader": COMPONENTS["vae"] + ANIMA_PARTS["vae"], "LoraLoaderModelOnly": [comfy.registry.MOSS_EDIT],
         "ModelPatchLoader": PATCHES + ["unrelated.safetensors"],
@@ -119,6 +120,19 @@ def main(root):
                                     checkpoints=comfy.CHECKPOINT_DIR, upscalers=comfy.UPSCALER_DIR)
     scene = dict(count=1, name="Garden", prompt="{red|purple} flower")
     api.command("/cards/save", dict(kind="scenes", card=scene))
+    png = io.BytesIO()
+    api.Image.new("RGB", (64, 64), "green").save(png, "PNG")
+    ref = prepare_photo("ready", png.getvalue())
+    ink = dict(id="ink_sdxl", weight=.7, trigger="ink trigger")
+    control = dict(**ref, first=True, ready=True, strength=.8, start=0, end=90, group=1)
+    mixed = dict(count=1, name="Harbor", prompt="boats at sunset",
+                 loras=[ink, dict(id="line_anima", weight=.5)],
+                 controls=[dict(control, model="xinsir-openpose-sdxl.safetensors", kind="openpose"),
+                           dict(control, model=PATCHES[0], kind="depth")])
+    api.command("/cards/save", dict(kind="scenes", card=mixed))
+    api.command("/cards/save", dict(kind="artists", card=dict(name="Ink XL", full="blue ink",
+                                                              family="legacy", loras=[ink])))
+    api.command("/cards/save", dict(kind="characters", card=dict(name="Robin", full="sailor")))
     with api.ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:

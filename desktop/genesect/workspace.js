@@ -340,6 +340,7 @@ export function mountWorkspace(ui) {
     $('launchAmount').textContent = count ? count + ' ' + unit : '';
   }
   function studioMode(index) {
+    if (index === 3) details.hidePopover();
     dockSettings(false);
     document.body.classList.remove('noSettings', 'noEditor', 'viewOnly');
     studioModeIndex = index;
@@ -468,17 +469,78 @@ export function mountWorkspace(ui) {
  </div>
  <button id="followLive" type="button" hidden>К генерации</button>
  <div id="frameTools" hidden>
-  <span id="imageSize"></span><button id="copySeed" title="Скопировать seed"></button>
+  <div id="previewStats">
+   <button id="previewInfo" data-glyph="info" title="Параметры генерации" popovertarget="previewDetails"></button>
+   <span id="imageSize"></span><span id="previewSeed"></span>
+   <button id="copySeed" data-glyph="copy" title="Скопировать seed"></button>
+  </div>
   <div id="previewActions">
    <button id="frameUpscale" type="button" aria-haspopup="dialog" data-glyph="expand">Upscale</button>
    <button id="frameGallery" type="button" aria-haspopup="dialog" aria-label="Посмотреть в галерее" title="Посмотреть в галерее" data-glyph="gallery"><span>Посмотреть в галерее</span></button>
    <button id="frameTrash" data-glyph="trash" title="Переместить кадр в корзину (Delete)" aria-keyshortcuts="Delete"></button>
   </div>
  </div>
+ <section id="previewDetails" popover aria-labelledby="previewHeading">
+  <header><h2 id="previewHeading">Параметры генерации</h2>
+   <button data-glyph="close" title="Закрыть" popovertarget="previewDetails" popovertargetaction="hide"></button>
+  </header>
+  <div id="previewBody">
+   <div id="previewMeta"></div>
+   <div id="previewLoras"></div>
+   <div class="between"><h3>Промпт</h3><button id="copyPreviewPrompt" data-glyph="copy" title="Скопировать промпт"></button></div>
+   <p id="previewPrompt" role="status"></p>
+  </div>
+ </section>
  <div id="studioStrip" hidden></div>`,
     document.querySelector('main')
   );
   $('settings').before(stage);
+  const details = $('previewDetails');
+  let infoKey = '',
+    infoVersion = 0;
+  async function showInfo(p) {
+    const version = ++infoVersion;
+    infoKey = frameKey(p);
+    const image = $('studioImage');
+    const meta = $('previewMeta');
+    const prompt = $('previewPrompt');
+    $('previewBody').scrollTop = 0;
+    $('previewLoras').replaceChildren();
+    $('copyPreviewPrompt').disabled = true;
+    prompt.textContent = 'Загрузка…';
+    galleryUI.renderFrameMeta(p, null, meta, image);
+    try {
+      const item = await call('picture', p);
+      if (version !== infoVersion) return;
+      galleryUI.renderFrameMeta(p, item, meta, image);
+      if (!image.complete) {
+        image.addEventListener(
+          'load',
+          () => {
+            if (version === infoVersion) galleryUI.renderFrameMeta(p, item, meta, image);
+          },
+          { once: true }
+        );
+      }
+      galleryUI.renderFrameLoras(item, $('previewLoras'));
+      prompt.textContent = item.prompt || 'Файл промпта не найден.';
+      $('copyPreviewPrompt').disabled = !item.prompt;
+    } catch (e) {
+      if (version === infoVersion) prompt.textContent = e.message;
+    }
+  }
+  details.onbeforetoggle = (e) => {
+    if (e.newState === 'open') showInfo(frameList[frameIndex]);
+    else ++infoVersion;
+  };
+  $('copyPreviewPrompt').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('previewPrompt').textContent);
+      host.notify('Промпт скопирован');
+    } catch {
+      host.notify('Выделите текст промпта и нажмите Ctrl+C.');
+    }
+  };
   let pendingPass = '';
   $('finishPass').onclick = async () => {
     const button = $('finishPass');
@@ -657,6 +719,7 @@ export function mountWorkspace(ui) {
   function updateLiveView() {
     const show = !!liveFrame && following;
     stage.classList.toggle('showLive', show);
+    if (show) details.hidePopover();
     $('liveTitle').hidden = $('liveCanvas').hidden = $('liveStatus').hidden = !show;
     syncZoomTools();
     $('liveTitle').textContent = 'Кадр ' + (frameList.length + 1);
@@ -743,6 +806,7 @@ export function mountWorkspace(ui) {
     const strip = $('studioStrip');
     const img = $('studioImage');
     if (!p) {
+      details.hidePopover();
       frameCamera.zoomTo(1);
       strip.replaceChildren();
       img.removeAttribute('src');
@@ -750,8 +814,7 @@ export function mountWorkspace(ui) {
       return;
     }
     updateLiveView();
-    $('copySeed').textContent = 'Seed ' + seedOf(p);
-    $('copySeed').append(host.icon('copy'));
+    $('previewSeed').textContent = 'Seed ' + seedOf(p);
     const src = pictureUrl(p);
     if (img.getAttribute('src') !== src) {
       $('imageSize').textContent = '';
@@ -765,6 +828,7 @@ export function mountWorkspace(ui) {
       };
       img.src = src;
     }
+    if (details.matches(':popover-open') && infoKey !== frameKey(p)) showInfo(p);
     // Only mount neighbouring frames. A tab can contain thousands of full-resolution PNGs.
     const first = Math.max(0, Math.min(index - 4, frameList.length - 9));
     const cached = new Map([...strip.children].map((b) => [b.dataset.key, b]));
@@ -793,6 +857,7 @@ export function mountWorkspace(ui) {
   $('stageNext').onclick = () =>
     frameIndex === frameList.length - 1 ? followGeneration() : selectFrame(frameIndex + 1, true);
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && details.matches(':popover-open')) return;
     if (document.querySelector('dialog[open]') || e.target.matches('input,textarea,select,[contenteditable]'))
       return;
     if (e.key === 'Escape') {

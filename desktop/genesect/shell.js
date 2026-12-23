@@ -1498,8 +1498,103 @@ function showSettingsUpdates(panel, visible) {
   updateAction('status');
 }
 function updateError(text) {
-  $('upStatus').textContent = text;
-  if (settingsUpdates) settingsUpdates.querySelector('#upStatus').textContent = text;
+  for (const view of [updatesDialog, settingsUpdates]) {
+    if (!view) continue;
+    view.querySelector('#upStatus').textContent = text;
+    view.querySelector('#upSymbol').replaceChildren(icon('warning'));
+    view.querySelector('#upInfo').dataset.phase = 'error';
+  }
+}
+
+// Release notes are plain text. Only generate known elements, never parse feed HTML.
+function noteText(parent, text) {
+  for (const part of text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60|«[^»\n]+»)/g)) {
+    if (!part) continue;
+    const bold = part.startsWith('**') && part.endsWith('**') && part.length > 4;
+    const code = part.startsWith('\x60') && part.endsWith('\x60') && part.length > 2;
+    if (bold || code || (part.startsWith('«') && part.endsWith('»'))) {
+      const el = document.createElement(code ? 'code' : 'strong');
+      el.textContent = bold ? part.slice(2, -2) : code ? part.slice(1, -1) : part;
+      parent.append(el);
+    } else parent.append(part);
+  }
+}
+function noteIcon(title) {
+  if (/памят|производительн|скорост/i.test(title)) return 'activity';
+  if (/модел|хаб|lora/i.test(title)) return 'hub';
+  if (/интерфейс|редактор/i.test(title)) return 'panel';
+  if (/исправ/i.test(title)) return 'check';
+  if (/промпт|стил/i.test(title)) return 'edit';
+  if (/завершен/i.test(title)) return 'clock';
+  return 'sparkles';
+}
+function formatNotes(container, notes) {
+  const fragment = document.createDocumentFragment();
+  let list, paragraph;
+  for (const raw of notes.split(/\r?\n/)) {
+    const line = raw.trim();
+    const heading = line.match(/^#{1,4}\s+(.+)/);
+    const item = line.match(/^[-*•]\s+(.+)/);
+    if (!item) list = null;
+    if (!line || heading || item) paragraph = null;
+    if (heading) {
+      const title = document.createElement('h3');
+      const label = document.createElement('span');
+      noteText(label, heading[1]);
+      title.append(icon(noteIcon(heading[1])), label);
+      fragment.append(title);
+    } else if (item) {
+      if (!list) fragment.append((list = document.createElement('ul')));
+      const li = document.createElement('li');
+      noteText(li, item[1]);
+      list.append(li);
+    } else if (line) {
+      if (paragraph) paragraph.append('\n');
+      else fragment.append((paragraph = document.createElement('p')));
+      noteText(paragraph, line);
+    }
+  }
+  container.replaceChildren(fragment);
+}
+const noteViews = new WeakMap();
+function renderReleaseNotes(view, s) {
+  const current = s.latest || s.version;
+  const entry = s.history.find((item) => item.version === current);
+  const notes = s.notes || entry?.notes || '';
+  // Keep the open versions, scroll position and selection during download polling.
+  const key = JSON.stringify([s.latest, current, notes, s.history]);
+  if (noteViews.get(view) === key) return;
+  noteViews.set(view, key);
+  const main = view.querySelector('#upNotes');
+  formatNotes(main, notes);
+  if (notes && !s.latest) {
+    const title = document.createElement('h3');
+    title.append(icon('sparkles'), 'Что нового в ' + current);
+    main.prepend(title);
+  }
+  const history = view.querySelector('#upHistory');
+  const versions = history.querySelector('div');
+  versions.replaceChildren();
+  for (const item of s.history) {
+    if (item.version === current && notes) continue;
+    const row = document.createElement('details');
+    const summary = document.createElement('summary');
+    const date = document.createElement('time');
+    const day = new Date(item.date + 'T00:00:00');
+    date.textContent = Number.isNaN(day.getTime())
+      ? item.date
+      : day.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    const text = document.createElement('article');
+    text.className = 'releaseNotes';
+    summary.append('v' + item.version, date);
+    row.append(summary, text);
+    row.ontoggle = () => {
+      if (row.open && !text.childNodes.length) formatNotes(text, item.notes);
+    };
+    versions.append(row);
+  }
+  history.hidden = !versions.childElementCount;
+  view.querySelector('.upScroll').scrollTop = 0;
 }
 function updateDisplay(s) {
   const badge = $('updateVersion'),
@@ -1525,7 +1620,17 @@ function renderUpdateControls(view, s) {
     : ready && restartRequested && s.busy
       ? 'Установка начнётся после завершения задач.'
       : s.message || 'Обновления ещё не проверялись.';
-  $('upNotes').textContent = s.notes;
+  const phase = !s.enabled ? 'disabled' : s.phase;
+  $('upInfo').dataset.phase = phase;
+  const symbol = {
+    error: 'warning',
+    available: 'download',
+    downloading: 'download',
+    checking: 'again',
+    ready: 'check',
+  }[phase];
+  $('upSymbol').replaceChildren(icon(symbol || (s.last && phase === 'idle' ? 'ok' : 'info')));
+  renderReleaseNotes(view, s);
   const mb = (n) => (n / 1048576).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' МБ';
   $('upSize').textContent = s.total
     ? (s.phase === 'downloading' ? mb(s.done) + ' из ' : '') + mb(s.total)
@@ -1542,16 +1647,6 @@ function renderUpdateControls(view, s) {
       ? 'Обновить после завершения задач'
       : 'Обновить и перезапустить';
   $('upLater').textContent = s.latest ? 'Позже' : 'Закрыть';
-  const history = $('upHistory').querySelector('div');
-  history.replaceChildren();
-  for (const entry of s.history) {
-    const title = document.createElement('b'),
-      text = document.createElement('p');
-    title.textContent = 'v' + entry.version + ' · ' + entry.date;
-    text.textContent = entry.notes;
-    history.append(title, text);
-  }
-  if (!s.history.length) history.textContent = 'Пока нет опубликованных изменений.';
 }
 async function restartForUpdate() {
   if (changingProject || deciding || !sessionReady || tabs.some((t) => t.api?.unfinishedEdit())) {

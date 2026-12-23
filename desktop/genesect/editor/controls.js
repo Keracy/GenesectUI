@@ -118,6 +118,7 @@ export function mountControls(ui) {
   const cnUrl = (key) => '/control/' + token + '/' + key;
   let cnModels = [],
     cnKinds = {},
+    cnReady = false,
     cnArchitecture,
     cnVersion = 0;
   const cnTargets = [null, null];
@@ -140,8 +141,30 @@ export function mountControls(ui) {
     if (models.includes(wanted)) return wanted;
     return models.find((m) => /xinsir.*union.*sdxl/i.test(m)) || models[0] || '';
   }
+  // Only unnamed maps can inherit a default. Never silently replace a saved model.
+  function compatibleControls(entries, skipped) {
+    const result = [];
+    for (const c of entries) {
+      if (c.enabled === false) continue;
+      const model = cnReady && controlModel(c.kind, c.model);
+      if (model && (!c.model || c.model === model)) result.push({ ...c, model });
+      else skipped.push('ControlNet ' + kindTitle(c.kind) + (c.model ? ' «' + c.model + '»' : ''));
+    }
+    return result;
+  }
+  async function prepareControlSets(sets) {
+    if (!cnReady) await refreshControls();
+    const skipped = [];
+    const ready = sets.map((set) => compatibleControls(set, skipped)).filter((set) => set.length);
+    const warning = skipped.length
+      ? 'Для текущей модели недоступны ' + [...new Set(skipped)].join(', ') + '. Карты пропущены.'
+      : '';
+    if (!ready.length) throw Error(warning || 'Включите хотя бы одну карту ControlNet.');
+    return { ready, warning };
+  }
   async function refreshControls() {
     const version = ++cnVersion;
+    cnReady = false;
     const engine = engineValues();
     const arch = engine.architecture || 'unknown';
     if (cnArchitecture !== arch) {
@@ -161,6 +184,7 @@ export function mountControls(ui) {
       if (version !== cnVersion) return;
       cnModels = result.models;
       cnKinds = result.kinds || {};
+      cnReady = true;
       for (const card of document.querySelectorAll('.cnCard')) card.refreshModel();
       for (const row of [...sceneRows(), ...$('sceneDraft').children])
         if (row.controlsMounted) syncSceneControls(row);
@@ -173,7 +197,12 @@ export function mountControls(ui) {
                 '. Добавьте веса в ComfyUI/models/model_patches и обновите список.'
             : 'Anima LLLite · модель подбирается по типу карты.'
         );
-      } else status(cnModels.length || arch === 'moss_image' ? '' : 'В ComfyUI нет моделей ControlNet.');
+      } else
+        status(
+          cnModels.length || arch === 'moss_image' || arch === 'krea2'
+            ? ''
+            : 'В ComfyUI нет моделей ControlNet.'
+        );
     } catch (e) {
       if (version === cnVersion) status(e.message);
     } finally {
@@ -531,7 +560,9 @@ export function mountControls(ui) {
         return;
       }
       const { sets } = await call('library/load', { ids: Array.from(selected) });
-      applyControlSets(sets, row, lib, lab, replace);
+      const { ready, warning } = await prepareControlSets(sets);
+      applyControlSets(ready, row, lib, lab, replace);
+      if (warning) ui.host.notify(warning);
     } catch (e) {
       $('libError').textContent = e.message;
     } finally {
@@ -1185,7 +1216,10 @@ export function mountControls(ui) {
       const wanted = choices.get(selectionKey()) || config.model;
       const value = controlModel(kind.value, wanted);
       model.replaceChildren(...models.map((name) => new Option(name, name)));
-      if (!value) {
+      if ((row || building) && wanted && !models.includes(wanted)) {
+        model.add(new Option(wanted + (cnReady ? ' · недоступно' : ''), wanted));
+        model.value = wanted;
+      } else if (!value) {
         const label = cnArchitecture === 'anima' ? 'Нет LLLite · ' + kindTitle(kind.value) : 'Нет моделей';
         model.add(new Option(label, !cnModels.length ? wanted || '' : ''));
       } else model.value = value;
@@ -1326,9 +1360,13 @@ export function mountControls(ui) {
 
   return {
     addControlSet,
-    controlModel,
+    compatibleControls,
+    prepareControlSets,
     get architecture() {
       return cnArchitecture;
+    },
+    get ready() {
+      return cnReady;
     },
     syncSceneControls,
     cnCards,

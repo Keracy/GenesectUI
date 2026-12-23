@@ -31,6 +31,37 @@ try {
   const fill = (selector, text) => editor.locator(selector).fill(text);
   await ready();
   await mode(1);
+  await page.route(url + '/model-catalog/access', (route) =>
+    route.fulfill({ json: { saved: false, env: false, variable: 'TEST' } })
+  );
+  await page.route(url + '/model-catalog/search', (route) =>
+    route.fulfill({ json: { items: [], cursor: '' } })
+  );
+  await page.locator('nav [data-action="modelCatalogOpen"]').click();
+  const hub = editor.locator('#modelCatalog');
+  const preset = hub.getByRole('tab', { name: 'Genesect Presets' });
+  assert.equal(await hub.getByRole('tab').count(), 3);
+  await hub.locator('#mcCivitai').press('ArrowLeft');
+  assert.ok(await preset.evaluate((tab) => tab === document.activeElement));
+  assert.equal(await preset.getAttribute('aria-selected'), 'false');
+  await preset.press('Enter');
+  const checkpoint = hub.locator('#pack-checkpoint');
+  await checkpoint.waitFor();
+  assert.equal(await hub.locator('#packArch').inputValue(), 'krea2');
+  assert.equal(await checkpoint.locator('option').count(), 9);
+  await checkpoint.selectOption('krea2_raw_bf16');
+  assert.match(await hub.locator('#packHint').innerText(), /52.*3\.5/);
+  await checkpoint.selectOption('krea2_turbo_mxfp8');
+  assert.match(await hub.locator('#packHint').innerText(), /8.*CFG.*1/);
+  await hub.locator('#mcHuggingFace').click();
+  assert.ok(await hub.locator('#mcBody').isVisible());
+  await preset.click();
+  assert.equal(await checkpoint.inputValue(), 'krea2_turbo_mxfp8');
+  await hub.locator('#packArch').selectOption('anima');
+  await checkpoint.waitFor();
+  assert.ok(await hub.locator('#packHint').isHidden());
+  assert.equal(await checkpoint.locator('option').count(), 3);
+  await hub.locator('#modelCatalogClose').click();
   // A tall prompt pushes the visually hidden LoRA legend below the viewport.
   const promptGrip = editor.locator('.heightGrip[aria-controls="plainPrompt"]');
   for (let i = 0; i < 10; i++) await promptGrip.press('Shift+ArrowDown');
@@ -84,8 +115,30 @@ try {
   await page.setViewportSize({ width: 1280, height: 600 });
   const compactBounds = await settingsBounds();
   assert.ok(compactBounds.top > 0 && compactBounds.bottom < compactBounds.viewport);
+  const notes =
+    'Коротко о выпуске\n\n## Генерация\n- **Серии** и `Upscale`\n- Нажмите «Завершить кадр».\n\n<img src=x>\n' +
+    'Описание изменений. '.repeat(130);
+  const release = { version: '0.3.1', date: '2026-12-23', notes };
+  const update = {
+    enabled: true,
+    phase: 'available',
+    channel: 'stable',
+    version: '0.3.0',
+    latest: release.version,
+    auto: false,
+    total: 5573412,
+    done: 0,
+    message: 'Доступна версия 0.3.1',
+    notes,
+    history: [release, { version: '0.3.0', date: '2026-12-22', notes: 'Старый формат\nВторая строка' }],
+  };
+  await page.route('**/updates/**', (route) => route.fulfill({ json: update }));
   await section('engineUpdateSettings').click();
-  await editor.locator('#engineUpdates #upChannel').waitFor();
+  await editor.locator('#engineUpdates #upNotes h3').waitFor();
+  assert.equal(await editor.locator('#upNotes li').count(), 2);
+  assert.equal(await editor.locator('#upNotes code').textContent(), 'Upscale');
+  assert.equal(await editor.locator('#upNotes img').count(), 0);
+  assert.match(await editor.locator('#upNotes').textContent(), /<img src=x>/);
   assert.deepEqual(await settingsBounds(), compactBounds);
   assert.ok(await dialog.locator('.engineBody').evaluate((el) => el.scrollTop > 0));
   await section('engineUpdateSettings').click();
@@ -96,6 +149,26 @@ try {
   await editor.locator('#openaiKey').waitFor();
   await section('engineOpenai').click();
   await editor.locator('#engineClose').click();
+  await page.locator('#updateVersion').click();
+  const updates = page.locator('#updatesDialog');
+  await updates.locator('#upHistory>summary').click();
+  await updates.locator('#upHistory details summary').click();
+  await updates.locator('#upHistory article p').waitFor();
+  assert.equal(await updates.locator('#upHistory article').textContent(), update.history[1].notes);
+  assert.ok(
+    await updates.evaluate((el) => {
+      const body = el.querySelector('.upScroll');
+      return (
+        body.scrollHeight > body.clientHeight &&
+        el.scrollHeight <= el.clientHeight + 1 &&
+        el.querySelector('#upInstall').getBoundingClientRect().bottom <= innerHeight
+      );
+    })
+  );
+  await updates.locator('#upCheck').click();
+  await updates.locator('#upHistory details[open]').waitFor();
+  await updates.locator('#upLater').click();
+  await page.unroute('**/updates/**');
   await page.setViewportSize({ width: 1600, height: 950 });
   await fill('#plainPrompt', 'first draft');
   await fill('#plainBasePrompt', 'quality');
@@ -149,6 +222,36 @@ try {
   await fill('#plainPrompt', '');
   await editor.locator('#sceneTab').click();
   const garden = editor.locator('#plainSceneRows .deckEdit').filter({ hasText: 'Garden' });
+  await garden.hover();
+  const start = await garden.boundingBox();
+  await page.mouse.down();
+  const pointer = { x: start.x + start.width / 2, y: start.y - 20 };
+  await page.mouse.move(pointer.x, pointer.y, { steps: 8 });
+  const preview = editor.locator('.cardDragPreview');
+  await preview.waitFor();
+  assert.match(await preview.textContent(), /Garden/);
+  const thumb = await preview.locator('.deckThumb').boundingBox();
+  assert.ok(Math.abs(pointer.x - thumb.x - thumb.width / 2) < thumb.width / 2);
+  assert.ok(Math.abs(pointer.y - thumb.y - thumb.height / 2) < thumb.height / 2);
+  const pixel = preview.locator('canvas');
+  assert.deepEqual(
+    await pixel.evaluate((el) => [
+      el.offsetWidth,
+      el.offsetHeight,
+      el.getContext('2d').getImageData(0, 0, 1, 1).data[3],
+    ]),
+    [1, 1, 0]
+  );
+  assert.equal(await editor.locator('.cardDragSource').count(), 1);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await preview.waitFor({ state: 'detached' });
+  assert.equal(await editor.locator('.cardDragSource,.cardDropTarget').count(), 0);
+  await garden.dragTo(editor.locator('#plainPrompt'));
+  await editor.locator('#sceneInsertText').waitFor();
+  assert.equal(await editor.locator('.cardDragPreview,.cardDragSource,.cardDropTarget').count(), 0);
+  await page.keyboard.press('Escape');
+  await editor.locator('#sceneInsertText').waitFor({ state: 'hidden' });
   await garden.click();
   await editor.locator('#sceneInsertRoles select').selectOption({ label: 'purple' });
   assert.equal(await editor.locator('#sceneInsertText').inputValue(), 'purple flower');
@@ -214,6 +317,27 @@ try {
   await tabs.first().locator('button').first().click();
   await editor.locator('#studioImage[src]').evaluate((img) => img.decode());
   assert.equal(await editor.locator('#studioImage').evaluate((img) => img.naturalWidth), 32);
+  const info = editor.locator('#previewInfo');
+  const infoPanel = editor.locator('#previewDetails');
+  await info.locator('svg').click();
+  await infoPanel.waitFor();
+  await editor.locator('#previewPrompt').filter({ hasText: 'purple flower' }).waitFor();
+  assert.match(await editor.locator('#previewMeta').textContent(), /Seed/);
+  const bounds = await infoPanel.boundingBox();
+  const trigger = await info.boundingBox();
+  assert.ok(bounds.y + bounds.height <= trigger.y && Math.abs(bounds.x - trigger.x) < 2);
+  await page.keyboard.press('Escape');
+  await infoPanel.waitFor({ state: 'hidden' });
+  await editor.locator('#previewSeed').click();
+  assert.ok(await infoPanel.isHidden());
+  const sizeLabel = editor.locator('#imageSize');
+  if (await sizeLabel.isVisible()) {
+    await sizeLabel.click();
+    assert.ok(await infoPanel.isHidden());
+  }
+  await info.click();
+  await infoPanel.locator('header button').click();
+  await infoPanel.waitFor({ state: 'hidden' });
   await fill('#plainBasePrompt', 'custom quality, ');
   await editor.locator('#plainReset').click();
   assert.equal(await editor.locator('#plainBasePrompt').inputValue(), 'custom quality, ');
@@ -290,6 +414,14 @@ try {
     await page.setViewportSize({ width, height });
     for (const n of [0, 1, 2, 3]) {
       await mode(n);
+      if (width > 1024 && n < 3) {
+        const id = ['formatBlock', 'plainParams', 'labParams'][n];
+        const gap = await editor.locator('#' + id + ' > .blockHead').evaluate((head) => {
+          const row = head.getBoundingClientRect();
+          return head.parentElement.clientWidth - row.width;
+        });
+        assert.ok(Math.abs(gap) < 1, id + ' header gap ' + gap);
+      }
       const accessible = await editor.locator('#enqueue').evaluate((button) => {
         const r = button.getBoundingClientRect();
         return (
@@ -450,6 +582,95 @@ try {
   assert.equal(await roles.count(), 2);
   assert.equal(await roles.last().inputValue(), 'outfit');
   assert.ok(await editor.locator('#refEnabled').isChecked());
+  await editor.locator('#plainReset').click();
+  await selectModel('anima-turbo.safetensors');
+  await editor.locator('#sceneTab').click();
+  const harbor = editor.locator('#plainSceneRows .deckEdit').filter({ hasText: 'Harbor' });
+  await harbor.press('Shift+Enter');
+  const warning = editor.locator('#sceneAdapterWarning');
+  await warning.waitFor();
+  assert.match(await warning.innerText(), /Anima.*Harbor.*ink_sdxl.*ControlNet.*openpose-sdxl/);
+  assert.doesNotMatch(await warning.innerText(), /line_anima|lllite-depth/);
+  assert.equal(await editor.locator('#sceneInsertOptions select option').count(), 2);
+  assert.match(await editor.locator('#sceneInsertOptions select').innerText(), /Depth/);
+  await editor.locator('#plainSceneAdd').click();
+  assert.equal(await editor.locator('#plainPrompt').inputValue(), 'boats at sunset');
+  const plainAdapters = editor.locator('#plainLoras .loraEntry');
+  assert.equal(await plainAdapters.count(), 1);
+  assert.equal(await plainAdapters.getAttribute('data-id'), 'line_anima');
+  await editor.locator('#artistTab').click();
+  const inkStyle = editor.locator('#artistRows .deckEdit').filter({ hasText: 'Ink XL' });
+  await inkStyle.press('Shift+Enter');
+  await page
+    .locator('#notice')
+    .filter({ hasText: /Ink XL.*ink_sdxl/ })
+    .waitFor();
+  assert.equal(await editor.locator('#plainPrompt').inputValue(), 'boats at sunset, blue ink');
+  assert.equal(await plainAdapters.count(), 1);
+  await mode(0);
+  await editor.locator('#castTab').click();
+  await editor.locator('#characterRows .deckEdit').filter({ hasText: 'Robin' }).press('Shift+Enter');
+  await editor.locator('#artistTab').click();
+  await inkStyle.press('Shift+Enter');
+  await editor.locator('#sceneTab').click();
+  const harborRow = editor
+    .locator('#sceneList .deckEdit, #sceneList .sceneEdit')
+    .filter({ hasText: 'Harbor' });
+  await harborRow.press('Shift+Enter');
+  await page
+    .locator('#notice')
+    .filter({ hasText: /Harbor.*ink_sdxl.*ControlNet/ })
+    .waitFor();
+  await harborRow.press('Shift+Enter');
+  assert.equal(await harborRow.count(), 1);
+  assert.equal(await editor.locator('#randomGroups [data-kind="scenes"] .randomCard').count(), 1);
+  await harborRow.click();
+  const sceneDialog = editor.locator('#sceneList .sceneDialog[open]');
+  const savedPose = sceneDialog.locator('.cnModel').first();
+  assert.equal(await savedPose.inputValue(), 'xinsir-openpose-sdxl.safetensors');
+  await sceneDialog.locator('.sceneDone').click();
+  assert.equal(await harborRow.count(), 1);
+  await editor.locator('#count').fill('1');
+  const started = page.waitForResponse(url + '/start');
+  await editor.locator('#enqueue').click();
+  const seriesResponse = await started;
+  assert.ok(seriesResponse.ok(), await seriesResponse.text());
+  const seriesRequest = seriesResponse.request().postDataJSON();
+  const applied = seriesRequest.scenes.filter((s) => s.enabled);
+  assert.equal(applied.length, 1);
+  assert.deepEqual(
+    applied[0].loras.map((l) => l.id),
+    ['line_anima']
+  );
+  assert.deepEqual(
+    applied[0].controls.map((c) => c.model),
+    ['anima-lllite-depth-1.safetensors']
+  );
+  const ink = seriesRequest.artists_cards.find((c) => c.name === 'Ink XL');
+  assert.equal(ink.full, 'blue ink');
+  assert.deepEqual(ink.loras, []);
+  assert.ok(!ink.family);
+  await mode(1);
+  await editor.locator('#plainReset').click();
+  await selectModel('moss_sft.safetensors');
+  await editor.locator('#sceneTab').click();
+  await harbor.click();
+  await warning.waitFor();
+  assert.match(await warning.innerText(), /MOSS-Image.*ink_sdxl.*line_anima.*OpenPose.*Depth/);
+  assert.equal(await editor.locator('#sceneInsertOptions input, #sceneInsertOptions select').count(), 0);
+  await editor.locator('#plainSceneAdd').click();
+  assert.equal(await editor.locator('#plainPrompt').inputValue(), 'boats at sunset');
+  assert.equal(await plainAdapters.count(), 0);
+  assert.ok(!(await editor.locator('#cnEnabled').isChecked()));
+  await editor.locator('#artistTab').click();
+  await inkStyle.click();
+  await editor.locator('#cardSave').click();
+  await page
+    .locator('#notice')
+    .filter({ hasText: /Ink XL.*ink_sdxl/ })
+    .waitFor();
+  assert.match(await editor.locator('#plainPrompt').inputValue(), /blue ink/);
+  assert.equal(await plainAdapters.count(), 0);
   assert.deepEqual(errors, []);
   console.log('Edge UI OK');
 } finally {

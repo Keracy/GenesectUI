@@ -28,7 +28,7 @@
     try {
       const next = JSON.parse(await read('/__dev'));
       if (previous) {
-        if (next.slice(0, 9).join() !== previous.slice(0, 9).join()) {
+        if (next.slice(0, 10).join() !== previous.slice(0, 10).join()) {
           const [shell, editor] = await Promise.all([read('/__shell.css'), read('/__editor.css')]);
           $('liveCss').textContent = shell;
           for (const tab of tabs) {
@@ -36,7 +36,7 @@
             if (style) style.textContent = editor;
           }
         }
-        if (next.slice(9).join() !== previous.slice(9).join()) {
+        if (next.slice(10).join() !== previous.slice(10).join()) {
           if (hasDrafts()) notify('Код обновлён. Сохраните черновики и нажмите Ctrl+R.');
           else await reloadStudio();
         }

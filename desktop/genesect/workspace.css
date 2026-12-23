@@ -151,6 +151,7 @@ body{--field-gap:8px}
 }
 #settings :is(#plainHiresLoras,#labHiresLoras):has(details:not([open]))+details{margin-top:0}
 #settings #globalLoras .randomToggle,#settings #hiresLoras .loraPanel>p:first-child{margin-top:0}
+#settings :is(#formatBlock,#plainParams,#labParams)>.blockHead{display:flex;width:100%}
 #settings :is(#formatBlock,#plainParams,#labParams)>.blockContents>.row:first-child{margin-top:0}
 #settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox)>:is(textarea,.promptTagBox,.promptViewSwitch,.improvePrompt){margin-top:var(--field-gap)}
 #settings :is(#overrideBox,#batchOverrideBox,#labOverrideBox)>label{display:block}
@@ -303,7 +304,33 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 }
 #frameTools{gap:12px;height:auto;min-height:48px;justify-content:start;padding-block:4px;border:0;flex-wrap:wrap}
 #frameTools span,#frameTools #copySeed{font-size:13px}
-#frameTools :is(#copySeed,#imageSize){font-family:var(--mono);color:var(--sub)}
+#previewStats{display:flex;align-items:center;font-family:var(--mono);white-space:nowrap;color:var(--sub)}
+#previewStats span{margin-inline:6px;user-select:text}
+#previewInfo{anchor-name:--preview-info}
+#previewInfo svg{color:var(--accent)}
+#studioStage #frameTools #previewInfo svg{width:18px;height:18px}
+#studioStage:has(#previewDetails:popover-open) #frameTools #previewInfo{background:var(--tint);color:var(--text)}
+#previewDetails{
+ position:fixed;position-anchor:--preview-info;inset:auto auto 12px 12px;
+ left:clamp(8px,anchor(left),100vw - 398px);bottom:max(8px,calc(anchor(top) + 8px));
+ width:min(390px,100vw - 16px);max-height:min(540px,65dvh);margin:0;padding:0;
+ background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:12px;
+ box-shadow:0 12px 40px #0005;font:400 13px/1.45 var(--ui);overflow:hidden
+}
+#previewDetails:popover-open{display:flex;flex-direction:column}
+#previewDetails header{display:flex;align-items:center;flex:none;margin:0;padding:6px 8px 6px 14px;border-bottom:1px solid var(--line)}
+#previewDetails h2{margin:0;font:600 14px/20px var(--ui)}
+#previewBody{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:12px 14px;overflow-wrap:anywhere;user-select:text}
+#previewBody dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-variant-numeric:tabular-nums}
+#previewBody dt{color:var(--sub)}
+#previewBody dd{margin:0;text-align:right;white-space:pre-wrap}
+#previewBody h3{margin:0 0 4px;color:var(--accent);font:600 13px/18px var(--ui)}
+#previewMeta h3,#previewLoras>div,#previewBody>.between{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+#previewBody p{margin:0;color:var(--text);white-space:pre-wrap;line-height:1.5}
+#previewLoras ul{list-style:none;padding:0;margin:0}
+#previewLoras li{display:flex;justify-content:space-between;gap:8px}
+#previewLoras b{flex:none;color:var(--accent)}
+#previewLoras .frameRefs img{max-height:76px}
 #previewActions{display:flex;gap:8px;align-items:center;white-space:nowrap;margin-left:auto;max-width:100%;flex-wrap:wrap}
 #previewActions #frameUpscale{color:var(--accent);background:var(--tint)}
 #previewActions #frameUpscale:hover{border-color:var(--accent)}

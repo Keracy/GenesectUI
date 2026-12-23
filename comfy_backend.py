@@ -267,6 +267,8 @@ def resolve(data, *, live=False, item=None):
     for key in ("sampler", "scheduler", "shift"):
         if key in item["defaults"] and not data.get(key):
             opts[key] = item["defaults"][key]
+    if "shift" not in item["defaults"]:
+        opts.pop("shift", None)
     if spec["clip_type"]:
         available = component_choices()
         for key, names in components(arch, dirs, available).items():
@@ -536,7 +538,7 @@ def build(p, token, source, adapters):
         model=add("base",profile["loader"],unet_name=ckpt,weight_dtype="default")
         clip=add("encoder","CLIPLoader",clip_name=p["text_encoder"],type=profile["clip_type"])
         vae=add("vae","VAELoader",vae_name=p["vae"])
-        if p["shift"] != profile["defaults"]["shift"]:
+        if "shift" in profile["defaults"] and p["shift"] != profile["defaults"]["shift"]:
             model=add("shift","ModelSamplingAuraFlow",model=model,shift=p["shift"])
         if edit:
             model=add("editLora","LoraLoaderModelOnly",model=model,lora_name=edit_lora,
@@ -574,7 +576,10 @@ def build(p, token, source, adapters):
         negative = add("neg", "TextEncodeMOSSImageEdit", prompt=p.get("negative_prompt",""), **conditioning)
     else:
         positive=add("pos","CLIPTextEncode",clip=clip,text=p["prompt"])
-        negative=add("neg","CLIPTextEncode",clip=clip,text=p.get("negative_prompt",""))
+        if arch == "krea2" and (p["guidance"] == 1 or not p.get("negative_prompt")):
+            negative=add("neg","ConditioningZeroOut",conditioning=positive)
+        else:
+            negative=add("neg","CLIPTextEncode",clip=clip,text=p.get("negative_prompt",""))
     loaded_controls = {}
     def sample(node,latent,steps,denoise):
         pos,neg = positive,negative

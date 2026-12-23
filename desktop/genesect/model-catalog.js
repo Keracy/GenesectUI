@@ -822,8 +822,6 @@ export function mountModelCatalog(ui) {
       access = 'public';
       credentials = null;
       const hf = provider === 'hf';
-      for (const btn of providers.children)
-        btn.setAttribute('aria-pressed', String(btn.dataset.service === provider));
       $('mcSort').options[1].textContent = hf ? 'По лайкам' : 'По рейтингу';
       $('mcSort').options[2].textContent = hf ? 'Недавно обновлены' : 'Сначала новые';
       $('mcPeriodLabel').textContent = hf ? 'Период обновления' : 'Период';
@@ -831,13 +829,8 @@ export function mountModelCatalog(ui) {
       keyInfo('Проверка доступа…');
       $('mcFormat').title = hf ? 'По файлам репозитория' : 'По файлам каждой версии модели';
       const seq = revision;
-      if ((await keys()) && seq === revision) load();
+      if ((await keys()) && seq === revision && packPanel.hidden) load();
     }
-    for (const btn of providers.children)
-      btn.onclick = () => {
-        togglePacks(false);
-        if (btn.dataset.service !== provider) choose(btn.dataset.service);
-      };
     const packPanel = $('packPanel'),
       packArch = $('packArch'),
       installAll = $('installPack');
@@ -870,11 +863,12 @@ export function mountModelCatalog(ui) {
         select = document.createElement('select'),
         button = document.createElement('button');
       row.className = 'packFile';
+      if (!inline) select.id = 'pack-' + key;
       select.setAttribute('aria-label', componentLabels[key] || key);
       for (const entry of entries) {
         select.add(
           new Option(
-            entry.name.replace(/\.safetensors$/, '') +
+            (entry.label || entry.name.replace(/\.safetensors$/, '')) +
               ' · ' +
               modelSize(entry.size) +
               (entry.installed ? ' · установлено' : ''),
@@ -891,12 +885,18 @@ export function mountModelCatalog(ui) {
       const selectedFile = () => entries[select.selectedIndex];
       function update() {
         const entry = selectedFile();
-        select.title = select.selectedOptions[0].text;
+        select.title = entry.name;
         button.disabled = entry.installed || running;
         button.textContent = entry.installed ? 'Установлено' : 'Скачать';
         if (!inline) {
           (packSelection[architecture] ??= {})[key] = entry.id;
           row.entry = entry;
+          if (key === 'checkpoint' && entry.defaults) {
+            const { w, h, steps, guidance, sampler, scheduler } = entry.defaults;
+            $('packHint').textContent =
+              `По умолчанию ${w} × ${h} · Шаги ${steps} · CFG ${guidance} · ${sampler} / ${scheduler}`;
+            $('packHint').hidden = false;
+          }
           updateTotal();
         }
       }
@@ -927,6 +927,7 @@ export function mountModelCatalog(ui) {
       const seq = ++packVersion,
         architecture = packArch.value;
       $('packFiles').replaceChildren();
+      $('packHint').hidden = true;
       installAll.disabled = true;
       $('packTotal').textContent = 'Проверка…';
       try {
@@ -934,6 +935,7 @@ export function mountModelCatalog(ui) {
         if (seq !== packVersion) return;
         for (const [key, entries] of Object.entries(packs[architecture])) {
           const caption = document.createElement('label');
+          caption.htmlFor = 'pack-' + key;
           caption.textContent = componentLabels[key] || key;
           $('packFiles').append(caption);
           filePicker($('packFiles'), architecture, key, entries);
@@ -962,19 +964,34 @@ export function mountModelCatalog(ui) {
         container.textContent = e.message;
       }
     }
-    function togglePacks(on) {
+    const tabs = [...providers.children];
+    function selectTab(tab) {
+      if (tab.getAttribute('aria-selected') === 'true') return;
+      const on = tab === $('mcPacks');
       packPanel.hidden = !on;
       $('mcBody').hidden = on;
       $('mcKeyToggle').hidden = on;
-      $('mcPacks').setAttribute('aria-pressed', String(on));
-      for (const btn of providers.children)
-        btn.setAttribute('aria-pressed', String(!on && btn.dataset.service === provider));
+      for (const btn of tabs) {
+        btn.setAttribute('aria-selected', String(btn === tab));
+        btn.tabIndex = btn === tab ? 0 : -1;
+      }
       if (on) {
         hideDetails();
         renderPack();
-      } else layout();
+      } else {
+        $('mcBody').setAttribute('aria-labelledby', tab.id);
+        if (tab.dataset.service !== provider || !filters) choose(tab.dataset.service);
+        layout();
+      }
     }
-    $('mcPacks').onclick = () => togglePacks(packPanel.hidden);
+    for (const tab of tabs) tab.onclick = () => selectTab(tab);
+    providers.onkeydown = (event) => {
+      const i = tabs.indexOf(event.target);
+      const next = { ArrowLeft: i - 1, ArrowRight: (i + 1) % tabs.length, Home: 0, End: -1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      tabs.at(next).focus();
+    };
     packArch.onchange = renderPack;
     installAll.onclick = () =>
       install(

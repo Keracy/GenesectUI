@@ -188,6 +188,17 @@ class CardsTest(unittest.TestCase):
         self.assertNotIn("paint", rows[0]["prompt"])
         self.assertNotIn("brush strokes", rows[0]["prompt"])
 
+    def test_foreign_style_text_is_a_project_choice(self):
+        style = dict(name="Brush", full="ink strokes", family="legacy",
+                     prompt_for="anima", loras=[dict(id="BrushXL", weight=.7)])
+        self.form["artists_cards"] = [style]
+        restored = api.project_form(self.form)["artists_cards"][0]
+        self.assertEqual(restored["prompt_for"], "anima")
+        self.assertEqual(restored["family"], "legacy")
+        self.assertEqual(restored["loras"], style["loras"])
+        saved = api.command("/cards/save", dict(kind="artists", card=restored))
+        self.assertNotIn("prompt_for", saved)
+
     def test_sdxl_style_scope_and_existing_profile_bindings(self):
         scope = dict(kind="artists")
         saved = api.command("/cards/save", dict(scope, card=dict(

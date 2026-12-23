@@ -116,17 +116,21 @@
 <dialog id="updatesDialog" aria-labelledby="updatesTitle">
  <div class="upRow"><h2 id="updatesTitle">Обновления</h2><button id="upClose" aria-label="Закрыть">×</button></div>
  <div id="updateControls">
- <div class="upRow"><span id="upCurrent"></span>
+ <div class="upRow upOptions"><span id="upCurrent"></span>
+  <label><input id="upAuto" type="checkbox">Проверять при запуске</label>
   <select id="upChannel" aria-label="Канал обновлений">
    <option value="stable">Стабильный</option><option value="beta">Бета</option>
   </select>
  </div>
- <label><input id="upAuto" type="checkbox">Проверять при запуске</label>
  <div id="upInfo">
+  <span id="upSymbol" aria-hidden="true"></span>
   <strong id="upStatus" role="status"></strong>
-  <p id="upNotes"></p><progress id="upProgress" hidden></progress><small id="upSize"></small>
+  <small id="upSize"></small><progress id="upProgress" hidden></progress>
  </div>
- <details id="upHistory"><summary>История изменений</summary><div></div></details>
+ <div class="upScroll">
+  <article class="releaseNotes" id="upNotes"></article>
+  <details id="upHistory"><summary>История изменений</summary><div></div></details>
+ </div>
  <div class="upRow upBottom">
   <button id="upCheck" title="Проверить обновления">Проверить</button>
   <button id="upLater">Позже</button><button id="upInstall" hidden>Обновить и перезапустить</button>

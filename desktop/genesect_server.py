@@ -1061,6 +1061,12 @@ def scene_library(action, data):
 
 def card_snapshot(data, draft=False):
     result = cards.snapshot(data)
+    if draft:
+        # A project may explicitly use a foreign style's text without changing its library binding.
+        for item, source in zip(result["artists_cards"], data.get("artists_cards", [])):
+            profile = source.get("prompt_for")
+            if item.get("loras") and isinstance(profile, str) and profile in comfy.registry.PROMPTS:
+                item["prompt_for"] = profile
     if "characters_cards" not in data:
         text = data.get("character_list", "")
         try:
@@ -3626,15 +3632,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path[1:] in EDITOR_SCRIPTS or (DEV and self.path[1:] in EDITOR_FEATURES):
             return self.send_data(read(self.path[1:]).encode(), "text/javascript; charset=utf-8")
         if DEV and self.path == "/__dev":
-            names = ("shell.css","editor.css","workspace.css","cards.css","animadex.css","tagger.css","assistant.css","prompt-tags.css","model-catalog.css","model-catalog.js","shell.js","editor.js",
+            names = ("shell.css","editor.css","workspace.css","cards.css","animadex.css","tagger.css","assistant.css","prompt-tags.css","model-catalog.css","updates.css","model-catalog.js","shell.js","editor.js",
                      "workspace.js","cards.js","animadex.js","tagger.js","assistant.js","prompt-tags.js","index.html","workspace.html","icon.svg","manaphy.svg","styles.json","mobile-share.js","qr.js") + EDITOR_SCRIPTS
             stamps = [str((ui / name).stat().st_mtime_ns) for name in names]
             return self.send_data(json.dumps(stamps).encode(), "application/json")
         if DEV and self.path in ("/__shell.css", "/__editor.css"):
             css = read("shell.css") if self.path == "/__shell.css" else read("editor.css")+"\n"+read("workspace.css")+"\n"+read("cards.css")+"\n"+read("animadex.css")+"\n"+read("tagger.css")+"\n"+read("assistant.css")+"\n"+read("prompt-tags.css")+"\n"+read("model-catalog.css")
-            return self.send_data(css.encode(), "text/css; charset=utf-8")
+            return self.send_data((css+"\n"+read("updates.css")).encode(), "text/css; charset=utf-8")
         if self.path == "/":
-            shell = read("index.html").replace("SHELL_CSS", read("shell.css"))
+            shell = read("index.html").replace("SHELL_CSS", read("shell.css")+"\n"+read("updates.css"))
             script = "const desktop=" + json.dumps(DESKTOP) + ";\n" + read("shell.js")
             script = script.replace("PANEL_WIDTHS_HERE", json.dumps(interface_widths()))
             if DEV:
@@ -3652,7 +3658,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(404)
             return self.send_data(preview, "image/webp")
         if self.path == "/workspace":
-            page = read("workspace.html").replace("EDITOR_CSS", read("editor.css")+"\n"+read("workspace.css")+"\n"+read("cards.css")+"\n"+read("animadex.css")+"\n"+read("tagger.css")+"\n"+read("assistant.css")+"\n"+read("prompt-tags.css")+"\n"+read("model-catalog.css"))
+            page = read("workspace.html").replace("EDITOR_CSS", read("editor.css")+"\n"+read("workspace.css")+"\n"+read("cards.css")+"\n"+read("animadex.css")+"\n"+read("tagger.css")+"\n"+read("assistant.css")+"\n"+read("prompt-tags.css")+"\n"+read("model-catalog.css")+"\n"+read("updates.css"))
             entry = "import '/editor.js';" if DEV else read("editor.js")
             page = page.replace("EDITOR_JS", entry).replace("QR_JS", read("qr.js"))
             groups = []

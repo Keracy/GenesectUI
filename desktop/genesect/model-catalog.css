@@ -25,19 +25,20 @@
 }
 #modelCatalog h2{margin:0;font:600 19px/1.4 var(--ui);letter-spacing:-.3px}
 #modelCatalog h2 svg{color:var(--accent);width:23px;height:23px}
-#modelCatalog #mcProviders{background:var(--field);border-radius:10px;gap:3px;padding:3px;border:1px solid var(--line)}
+#modelCatalog #mcProviders{background:var(--field);border-radius:10px;gap:3px;padding:3px;border:1px solid var(--line);max-width:100%;overflow-x:auto}
 #modelCatalog :is(#mcProviders button,#mcKeyToggle,#modelCatalogClose,#mcBack,#mcWiden,#mcReset,#mcCopy,#mcKind button){
  background:none;color:var(--sub);border:1px solid transparent
 }
-#modelCatalog #mcProviders button{min-height:30px;padding:4px 12px;font-weight:600;border-radius:7px}
-#modelCatalog #mcProviders [aria-pressed=true]{background:var(--control);color:var(--text);border-color:var(--edge);box-shadow:0 1px 3px #0001}
+#modelCatalog #mcProviders button{flex:none;min-height:30px;padding:4px 12px;font-weight:600;border-radius:7px}
+#modelCatalog #mcProviders [aria-selected=true]{background:var(--control);color:var(--text);border-color:var(--edge);box-shadow:inset 0 -2px var(--accent)}
 #mcProviders [data-service=civitai] svg{color:#5d9fed;stroke-width:2.5}
 #mcProviders [data-service=hf] svg{color:#efb749;stroke-width:2}
-#modelCatalog #mcKeyToggle{margin-inline-start:auto}
+#mcProviders [data-service=presets] svg{color:var(--accent)}
+#modelCatalog #mcKeyToggle,#modelCatalog #mcKeyToggle[hidden]+#modelCatalogClose{margin-inline-start:auto}
 #mcKeyToggle.hasKey::after{content:"";height:6px;width:6px;border-radius:50%;background:var(--accent)}
 #modelCatalog :is(#modelCatalogClose,#mcBack,#mcWiden,#mcCopy){width:32px;min-height:32px;flex-shrink:0;padding:0}
 #modelCatalog :is(#modelCatalogClose,#mcBack) svg{width:20px;height:20px}
-#modelCatalog :is(#mcProviders button:not([aria-pressed=true]),#mcKeyToggle,#modelCatalogClose,#mcBack,#mcWiden,#mcCopy,#mcReset):hover{
+#modelCatalog :is(#mcProviders button:not([aria-selected=true]),#mcKeyToggle,#modelCatalogClose,#mcBack,#mcWiden,#mcCopy,#mcReset):hover{
  background:var(--hover);color:var(--text)
 }
 #modelCatalog :is(#mcKeyToggle,#mcFilterToggle)[aria-expanded=true]{background:var(--tint);color:var(--accent);border-color:transparent}
@@ -240,7 +241,6 @@
 #modelCatalog #packPanel section{max-width:660px;margin:0 auto;display:grid;gap:18px;padding:20px}
 #modelCatalog #packFiles{display:grid;gap:6px}
 #modelCatalog #packFiles label:not(:first-child){margin-top:8px}
-#modelCatalog #mcPacks[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 .packFile,#engineDialog .componentRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
 #engineDialog .componentRow select{grid-column:1;margin:0;min-width:0}
 #engineDialog :is(.componentRow,.packFile) button{margin:0;height:36px}

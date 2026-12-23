@@ -271,8 +271,9 @@ async function loadLoras(force = false) {
   loadingLoras = true;
   loraPanels().forEach(updateLoraPanel);
   try {
-    const data = await call('loras', engineValues());
-    if (version === lorasRev) catalog = data;
+    const engine = engineValues();
+    const data = await call('loras', engine);
+    if (version === lorasRev) catalog = { ...data, architecture: engine.architecture };
   } catch (e) {
     if (version === lorasRev) catalog = { loras: [], error: e.message };
   } finally {
@@ -435,7 +436,6 @@ const {
   get cnModels() {
     return controlsUI.cnModels;
   },
-  controlModel: (kind, wanted) => controlsUI.controlModel(kind, wanted),
 });
 initLoras(globalLoras, []);
 initLoras(hiresLoras, []);
@@ -1218,7 +1218,7 @@ async function validatePrompts() {
   if (!data.scenes.length || !data.characters_cards.length) return;
   try {
     await call('validate', {
-      ...data,
+      ...(await cardDeck.forGeneration(data)),
       architecture: modelState.architecture,
       prompt_profile: modelState.prompt_profile,
     });
@@ -1488,7 +1488,7 @@ async function execute(action, single = false) {
   projectControls();
   $('err').textContent = '';
   try {
-    const data = action === 'start' || action === 'resume' ? { ...connection(), single } : {};
+    let data = action === 'start' || action === 'resume' ? { ...connection(), single } : {};
     if (action === 'start') {
       Object.assign(
         data,
@@ -1497,6 +1497,9 @@ async function execute(action, single = false) {
         formatData(),
         { count: $('count').valueAsNumber, mode: $('batchMode').value }
       );
+      data = await cardDeck.forGeneration(data, true);
+      if (data.checkpoint !== $('checkpoint').value || data.prompt_profile !== modelState.prompt_profile)
+        throw Error('Модель изменилась во время проверки карточек. Повторите запуск.');
       if (data.mode === 'upscale')
         Object.assign(data, {
           replace_loras: $('batchReplace').checked,
@@ -2399,6 +2402,13 @@ const { cardDeck } = mountCards({
   sceneSetLimit,
   styleOptions,
   loadStyleLoras,
+  get loraCatalog() {
+    return catalog?.architecture === modelState.architecture ? catalog : null;
+  },
+  loadLoras,
+  get modelLabel() {
+    return engineCatalog?.profiles?.[$('checkpoint').value]?.label || modelState.architecture;
+  },
   galleryFrames,
   pictureUrl,
   get modelState() {

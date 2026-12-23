@@ -71,14 +71,74 @@ export function mountCards(ui) {
         },
       ])
     );
-    const matchesModel = (card) =>
+    const matchesFamily = (card) =>
       !card.family ||
       (card.family === 'sdxl_all' && ui.modelState.architecture === 'sdxl') ||
       families.get(card.family)?.profiles.includes(ui.modelState.prompt_profile);
+    const matchesModel = (card) =>
+      matchesFamily(card) || (!!card.prompt_for && card.prompt_for === ui.modelState.prompt_profile);
+    const canInsert = (card) => matchesFamily(card) || !!card.loras?.length;
     const styleInfo = (card) =>
       [card.family && families.get(card.family)?.label, card.loras?.length && 'LoRA × ' + card.loras.length]
         .filter(Boolean)
         .join(' · ');
+    // Keep library and project snapshots intact. Only the copy being applied is model-specific.
+    async function ensureAdapters(cards) {
+      const arch = ui.modelState.architecture;
+      const tasks = [];
+      if (!ui.loraCatalog && cards.some((c) => c.loras?.length)) tasks.push(ui.loadLoras(true));
+      if (
+        (!controlsUI.ready || controlsUI.architecture !== (arch || 'unknown')) &&
+        cards.some((c) => c.controls?.some((entry) => entry.enabled !== false))
+      )
+        tasks.push(controlsUI.refreshControls());
+      await Promise.all(tasks);
+    }
+    function compatibleCard(card, warnings, type) {
+      const copy = { ...card };
+      const skipped = [];
+      const textOnly = !matchesFamily(card);
+      if (textOnly) delete copy.family;
+      if (card.loras?.length) {
+        const catalog = ui.loraCatalog?.loras || [];
+        copy.loras = card.loras.filter(({ id }) => {
+          let entry = catalog.find((l) => l.id === id);
+          if (!entry) {
+            const matches = catalog.filter((l) => l.display_name === id);
+            entry = matches.length === 1 ? matches[0] : catalog.find((l) => l.filename === id);
+          }
+          if (!textOnly && entry && !entry.incompatible) return true;
+          skipped.push('LoRA «' + id + '»' + (!entry ? ' (недоступна)' : ''));
+          return false;
+        });
+      }
+      if (card.controls?.length) {
+        copy.controls = controlsUI.compatibleControls(card.controls, skipped);
+        if (!copy.controls.length) delete copy.control_fit;
+      }
+      if (skipped.length)
+        warnings.push(
+          type + (card.name ? ' «' + card.name + '»' : '') + ' — ' + [...new Set(skipped)].join(', ')
+        );
+      return copy;
+    }
+    function adapterWarning(warnings) {
+      if (!warnings.length) return '';
+      const model = ui.modelLabel || 'Текущая модель';
+      const details = warnings.slice(0, 3).join('. ');
+      const more = warnings.length > 3 ? ' и ещё ' + (warnings.length - 3) : '';
+      return `${model} · Несовместимые или недоступные компоненты не загрузятся. ${details}${more}. Промпт сохранится.`;
+    }
+    async function forGeneration(data, sending = false) {
+      const active = (c) => c.enabled !== false && matchesModel(c);
+      if (sending) await ensureAdapters([...data.scenes, ...data.artists_cards].filter(active));
+      const warnings = [];
+      const filtered = (cards, type) => cards.map((c) => (active(c) ? compatibleCard(c, warnings, type) : c));
+      const scenes = filtered(data.scenes, 'Сцена');
+      const artists_cards = filtered(data.artists_cards, 'Стиль');
+      if (sending && warnings.length) ui.host.notify(adapterWarning(warnings));
+      return { ...data, scenes, artists_cards };
+    }
     let lastFamily;
     function modelChanged() {
       const family = ui.modelState.architecture + '/' + ui.modelState.prompt_profile;
@@ -488,14 +548,56 @@ export function mountCards(ui) {
         return;
       }
       try {
-        if (!matchesModel(item)) throw Error('Стиль предназначен для другого семейства моделей.');
+        if (!canInsert(item)) throw Error('Стиль предназначен для другого семейства моделей.');
         const text = kind === 'scenes' ? item.prompt : item[item.mode] || item.full || item.base;
-        promptCards.prepare(kind, item, text)();
+        const warnings = [];
+        await ensureAdapters([item]);
+        if (!insertMode || ui.studioModeIndex !== 1) return;
+        const card = compatibleCard(item, warnings, 'Стиль');
+        promptCards.prepare(kind, card, text)();
+        if (warnings.length) ui.host.notify(adapterWarning(warnings));
       } catch (e) {
         ui.host.notify(e.message);
       }
     }
+    function movePreview(e) {
+      const { preview, width, height } = draggingCard;
+      // The square thumbnail has equal padding on the left, top and bottom.
+      const grip = height / 2;
+      const x = Math.max(8, Math.min(e.clientX - grip, innerWidth - width - 8));
+      const y = Math.max(8, Math.min(e.clientY - grip, innerHeight - height - 8));
+      preview.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    function liftCards(e, buttons, random) {
+      const sources = buttons.map((button) => button.closest('.deckRow,.sceneRow'));
+      const row = e.currentTarget.closest('.deckRow,.sceneRow');
+      const name =
+        row.querySelector('.deckLabel b,.sceneSnippet.named')?.textContent ||
+        row.querySelector('strong')?.textContent ||
+        'Без названия';
+      const preview = node('div', 'cardDragPreview');
+      preview.setAttribute('aria-hidden', 'true');
+      const face = node('div', 'cardDragFace');
+      const label = node('div', 'cardDragLabel');
+      label.append(node('b', '', name), node('span', '', random ? 'В рандомайзер' : 'В промпт'));
+      face.append(row.querySelector('.deckThumb,.sceneCover').cloneNode(true), label);
+      if (sources.length > 1) face.append(node('b', 'cardDragCount', String(sources.length)));
+      // WebView2 can fall back to a snapshot of the source for a detached canvas.
+      // Keep the transparent pixel mounted until the native drag ends.
+      const pixel = document.createElement('canvas');
+      pixel.width = pixel.height = 1;
+      pixel.style.position = 'absolute';
+      preview.append(pixel, face);
+      document.body.append(preview);
+      e.dataTransfer.setDragImage(pixel, 0, 0);
+      for (const source of sources) source.classList.add('cardDragSource');
+      document.addEventListener('dragover', movePreview, true);
+      return { sources, preview, width: preview.offsetWidth, height: preview.offsetHeight };
+    }
     function finishDrag() {
+      document.removeEventListener('dragover', movePreview, true);
+      draggingCard?.preview.remove();
+      for (const row of draggingCard?.sources || []) row.classList.remove('cardDragSource');
       draggingCard?.block.classList.remove('cardDropTarget');
       $('plainText').classList.remove('cardDropOver');
       $('workspace').classList.remove('randomDropOver');
@@ -505,8 +607,7 @@ export function mountCards(ui) {
       button.draggable = true;
       const image = button.querySelector('img');
       if (image) image.draggable = false;
-      const targets = () =>
-        entry?.selected ? batch.rows.filter((r) => r.selected).map((r) => r.item) : [item];
+      const targets = () => (entry?.selected ? batch.rows.filter((r) => r.selected) : [{ item, button }]);
       button.title +=
         (random ? '\nПеретащите в рандомайзер' : '\nПеретащите в промпт') + ' или нажмите Shift + Enter';
       button.setAttribute('aria-keyshortcuts', 'Shift+Enter');
@@ -515,7 +616,11 @@ export function mountCards(ui) {
           e.preventDefault();
           e.stopPropagation();
           if (!e.repeat) {
-            if (random) addRandom(kind, targets());
+            if (random)
+              addRandom(
+                kind,
+                targets().map((r) => r.item)
+              );
             else insertCard(kind, item);
           }
         }
@@ -530,7 +635,15 @@ export function mountCards(ui) {
           : $((ui.simpleView() ? 'plainPrompt' : cardFields[kind]) + 'Block');
         e.dataTransfer.effectAllowed = 'copy';
         e.dataTransfer.setData('application/x-genesect-card', kind);
-        draggingCard = { kind, item, block, random, items: targets() };
+        const rows = targets();
+        const items = rows.map((r) => r.item);
+        const visual = liftCards(
+          e,
+          rows.map((r) => r.button),
+          random
+        );
+        draggingCard = { kind, item, block, random, items, ...visual };
+        movePreview(e);
         block.classList.add('cardDropTarget');
       };
       button.ondragend = finishDrag;
@@ -726,7 +839,7 @@ export function mountCards(ui) {
     function addRandom(kind, items) {
       if (ui.studioModeIndex !== 0 || !items.length) return;
       if (kind === 'artists') {
-        items = items.filter(matchesModel);
+        items = items.filter(canInsert);
         if (!items.length) {
           ui.host.notify('Стиль предназначен для другого семейства моделей.');
           return;
@@ -749,17 +862,28 @@ export function mountCards(ui) {
         const originals = new Set(decks[kind]);
         const local = new Map(decks[kind].map((c) => [cardKey(c), c]));
         items = items.map((item) => {
-          if (originals.has(item)) return item;
           const key = cardKey(item);
-          if (local.has(key)) return local.get(key);
-          const copy = { ...item, enabled: false };
-          decks[kind].push(copy);
-          local.set(key, copy);
+          let copy = originals.has(item) ? item : local.get(key);
+          if (!copy) {
+            copy = { ...item, enabled: false };
+            decks[kind].push(copy);
+            local.set(key, copy);
+          }
+          // A deliberate cross-family drop opts in to the text only for this profile.
+          if (kind === 'artists' && !matchesFamily(copy)) copy.prompt_for = ui.modelState.prompt_profile;
           return copy;
         });
         draw(kind);
       }
       setRandom(kind, items, true);
+      if (kind === 'scenes' || kind === 'artists') {
+        const cards = kind === 'scenes' ? items.map(readScene) : items;
+        ensureAdapters(cards).then(() => {
+          const warnings = [];
+          for (const c of cards) compatibleCard(c, warnings, kind === 'scenes' ? 'Сцена' : 'Стиль');
+          if (warnings.length) ui.host.notify(adapterWarning(warnings));
+        });
+      }
       const { box, list } = groups[kind];
       box.scrollIntoView({ block: 'nearest' });
       const last = items[items.length - 1];
@@ -1023,7 +1147,7 @@ export function mountCards(ui) {
       try {
         const data = await call(poses ? 'library/list' : 'cards/list', { kind: category });
         if (seq !== request || pid !== ui.host.projectId) return;
-        items = choosing && category === 'artists' ? data.items.filter(matchesModel) : data.items;
+        items = choosing && category === 'artists' ? data.items.filter(canInsert) : data.items;
         if (choosing) {
           const available = new Set(items.map((item) => item.id));
           for (const id of picked) if (!available.has(id)) picked.delete(id);
@@ -1445,7 +1569,7 @@ export function mountCards(ui) {
             ),
           ])
         : null;
-      sceneOptions = { negative, loras, cfg, control, groups };
+      sceneOptions = { negative, loras, cfg, control, groups, adapters: item.loras };
       function render() {
         roles.replaceChildren();
         resolvedRoles.clear();
@@ -1466,7 +1590,7 @@ export function mountCards(ui) {
       render();
     }
     $('plainSceneAdd').onclick = () => {
-      if (ui.studioModeIndex !== 1) return;
+      if (ui.studioModeIndex !== 1 || !preview.open || !sceneOptions) return;
       try {
         const { negative, loras, cfg, control, groups, exclusion } = sceneOptions;
         const asCard = sceneOptions.asCard && insertText.value.trim();
@@ -1478,7 +1602,7 @@ export function mountCards(ui) {
           throw Error('Промпт длиннее 16 000 знаков. Сократите текст.');
         const adapters = new Map(readLoras(plainLoras).map((c) => [c.id, c]));
         if (loras?.checked)
-          for (const c of selected.loras)
+          for (const c of sceneOptions.adapters)
             adapters.set(c.id, { ...c, trigger: c.trigger || adapters.get(c.id)?.trigger });
         if (adapters.size > 8) throw Error('Для первого прохода можно выбрать до 8 LoRA.');
         const guidance = Number(String(selected.guidance).replace(',', '.'));
@@ -1507,12 +1631,13 @@ export function mountCards(ui) {
         if (panel.open) panel.close();
         if (addCard) addCard();
         else if (insertText.value.trim()) insertPlainTags(insertion);
-        ui.host.notify('Добавлена сцена · ' + selected.name);
+        ui.host.notify($('sceneAdapterWarning').textContent || 'Добавлена сцена · ' + selected.name);
       } catch (e) {
         $('libraryError').textContent = e.message;
       }
     };
-    function inspect(item, fromDock = false, asCard = false) {
+    async function inspect(item, fromDock = false, asCard = false) {
+      if (preview.open) return;
       const image = $('libraryImage');
       selected = item;
       $('libraryTitle').textContent = item.name;
@@ -1536,13 +1661,27 @@ export function mountCards(ui) {
       $('sceneInsert').hidden = $('plainSceneAdd').hidden = !manual;
       $('libraryPrompt').hidden = manual;
       $('libraryError').textContent = '';
+      const notice = $('sceneAdapterWarning');
+      notice.hidden = true;
+      notice.textContent = '';
+      sceneOptions = null;
+      $('plainSceneAdd').disabled = true;
+      options.replaceChildren();
+      roles.replaceChildren();
+      insertText.value = '';
+      preview.showModal();
+      preview.scrollTop = 0;
+      await ensureAdapters([item]);
+      if (!preview.open || selected !== item) return;
+      const warnings = [];
+      const card = compatibleCard(item, warnings, 'Сцена');
+      notice.textContent = adapterWarning(warnings);
+      notice.hidden = !warnings.length;
       if (manual) {
-        preparePlainScene(item);
+        preparePlainScene(card);
         sceneOptions.asCard = asCard;
         $('plainSceneAdd').textContent = asCard ? 'Добавить карточку' : 'Добавить в генерацию';
       }
-      preview.showModal();
-      preview.scrollTop = 0;
     }
     $('libraryClose').onclick = () => preview.close();
     $('editTemplate').onclick = () => {
@@ -1630,11 +1769,14 @@ export function mountCards(ui) {
       }
       openLibrary(row, ui.studioModeIndex === 2, false, [id]);
     };
-    $('insertSet').onclick = () => {
+    $('insertSet').onclick = async () => {
+      if (builder.dataset.busy) return;
       let row = targetScene();
+      libBusy(builder, true);
       try {
         const data = builderData(),
           name = $('builderName').value.trim() || controlsUI.editingSet.name;
+        const { ready, warning } = await controlsUI.prepareControlSets([data]);
         if (ui.studioModeIndex === 0 && !row) {
           row = addScene({ enabled: false });
           labelScenes();
@@ -1648,11 +1790,13 @@ export function mountCards(ui) {
           selectTab($('sceneTab'));
           editScene(row);
         }
-        applyControlSets([data], row, builder, ui.studioModeIndex === 2);
+        applyControlSets(ready, row, builder, ui.studioModeIndex === 2);
         panel.close();
-        ui.host.notify('Добавлено · ' + name);
+        ui.host.notify(warning || 'Добавлено · ' + name);
       } catch (e) {
         $('builderError').textContent = e.message;
+      } finally {
+        libBusy(builder, false);
       }
     };
     $('setLibrary').addEventListener('close', () => {
@@ -1734,7 +1878,7 @@ export function mountCards(ui) {
         return { item, library: [saved], project: copy ? [copy] : [] };
       });
       for (const item of remaining) entries.push({ item, library: [], project: [item] });
-      return kind === 'artists' ? entries.filter((e) => matchesModel(e.item)) : entries;
+      return kind === 'artists' ? entries.filter((e) => canInsert(e.item)) : entries;
     }
     function draw(kind) {
       const list = lists[kind];
@@ -1827,7 +1971,7 @@ export function mountCards(ui) {
       scenePicker = null;
     const styleFields = () => ({ family: familyPicker.value, loras: readLoras(styleOptions) });
     function updateStyleAction() {
-      const blocked = !matchesModel({ family: familyPicker.value });
+      const blocked = !canInsert(styleFields());
       const catalog = $('dexPage').open;
       const apply = manual || (ui.studioModeIndex === 0 && (panel.open || catalog));
       $('cardSave').disabled = blocked && apply && !(catalog && panel.open);
@@ -2202,7 +2346,7 @@ export function mountCards(ui) {
         const { family, loras } = styleFields();
         if (family) card.family = family;
         if (loras.length) card.loras = loras;
-        if (!matchesModel(card) && !libraryOnly && (manual || toRandom)) {
+        if (!canInsert(card) && !libraryOnly && (manual || toRandom)) {
           status('Для этого семейства доступно только сохранение в библиотеку.', true);
           return;
         }
@@ -2224,17 +2368,18 @@ export function mountCards(ui) {
         status('Промпт длиннее 16 000 знаков.', true);
         return;
       }
-      if (insertion && card.loras?.length) {
-        const ids = new Set([...readLoras(plainLoras), ...card.loras].map((l) => l.id));
-        if (ids.size > 8) {
-          status('Для первого прохода можно выбрать до 8 LoRA.', true);
-          return;
-        }
-      }
       saving = true;
       form.inert = true;
       status('Сохранение…');
       try {
+        const warnings = [];
+        let applied = card;
+        if (insertion && card.loras?.length) {
+          await ensureAdapters([card]);
+          applied = compatibleCard(card, warnings, 'Стиль');
+          const ids = new Set([...readLoras(plainLoras), ...applied.loras].map((l) => l.id));
+          if (ids.size > 8) throw Error('Для первого прохода можно выбрать до 8 LoRA.');
+        }
         const same =
           card.id &&
           !photoChanged &&
@@ -2256,17 +2401,19 @@ export function mountCards(ui) {
           dialog.close();
           if (importing) {
             if (category !== kind) setCategory(kind);
-            if (choosing && matchesModel(saved) && !projectIds().has(saved.id)) {
+            if (choosing && canInsert(saved) && !projectIds().has(saved.id)) {
               picked.add(saved.id);
               search.value = '';
             }
           }
           if (insertion) {
-            if (saved.loras?.length) addStyleLoras(saved);
+            if (applied.loras?.length) addStyleLoras(applied);
             insertPlainTags(insertion);
           }
         } else {
           const projectCard = { ...saved, enabled: original.enabled };
+          if (original.prompt_for && original.family === saved.family && saved.loras?.length)
+            projectCard.prompt_for = original.prompt_for;
           decks[kind].splice(decks[kind].indexOf(original), 1, projectCard);
           refresh(projectCard);
         }
@@ -2277,7 +2424,8 @@ export function mountCards(ui) {
           draw(kind);
         }
         loadShelfPage(!same);
-        if (!same && !(importing && choosing)) ui.host.notify('В библиотеке · ' + saved.name);
+        if (warnings.length) ui.host.notify(adapterWarning(warnings));
+        else if (!same && !(importing && choosing)) ui.host.notify('В библиотеке · ' + saved.name);
       } catch (e) {
         status(e.message, true);
       } finally {
@@ -2439,6 +2587,7 @@ export function mountCards(ui) {
     }
     return {
       snapshot,
+      forGeneration,
       restore,
       promptCards,
       modelChanged,

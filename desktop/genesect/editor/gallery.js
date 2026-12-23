@@ -894,8 +894,7 @@ export function mountGallery(ui) {
     $('frameInfo').scrollTop = 0;
   }
   $('frameDetailsToggle').onclick = () => setFrameDetails($('frameDetails').hidden);
-  function renderFrameMeta(picture, item) {
-    const panel = $('frameMeta');
+  function renderFrameMeta(picture, item, panel = $('frameMeta'), image = frame) {
     panel.replaceChildren();
     function group(title, entries) {
       const list = document.createElement('dl');
@@ -968,10 +967,10 @@ export function mountGallery(ui) {
       }
     }
     const seed = picture.file.split('.')[0].split('_')[1];
-    const actual = frame.naturalWidth ? frame.naturalWidth + ' × ' + frame.naturalHeight : null;
+    const actual = image.naturalWidth ? image.naturalWidth + ' × ' + image.naturalHeight : null;
     const s = item?.settings || { seed };
     const extra = [['Создан', frameDate(picture)]];
-    if (frame.naturalWidth + 'x' + frame.naturalHeight !== s.size || s.upscale)
+    if (image.naturalWidth + 'x' + image.naturalHeight !== s.size || s.upscale)
       extra.push(['Размер кадра', actual]);
     const noLoras =
       item?.first_loras?.length === 0 &&
@@ -984,8 +983,7 @@ export function mountGallery(ui) {
       panel.append(note);
     }
   }
-  function renderFrameLoras(item) {
-    const panel = $('frameLoras');
+  function renderFrameLoras(item, panel = $('frameLoras')) {
     panel.replaceChildren();
     if (item.first_prompt) {
       const group = document.createElement('div'),
@@ -1187,6 +1185,8 @@ export function mountGallery(ui) {
     frameKey,
     pictureUrl,
     openGallery,
+    renderFrameMeta,
+    renderFrameLoras,
     frameDate,
     frameMessage,
     openUpscale,

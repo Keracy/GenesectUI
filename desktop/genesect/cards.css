@@ -76,6 +76,31 @@ body.manualMode #cardDock #castError{display:none}
 #cardDock .deckEdit{display:flex;align-items:center;gap:12px;padding:0;min-width:0;flex:1;text-align:left;background:none;border:0}
 #cardDock :is(.deckEdit,.sceneEdit,.dockPick[aria-pressed=true])[draggable=true]{cursor:grab;-webkit-user-select:none;user-select:none}
 #cardDock [draggable=true]:active{cursor:grabbing}
+#cardDock :is(.deckRow,.sceneRow).cardDragSource{
+ outline:2px dashed var(--accent);outline-offset:-2px;background:var(--tint)
+}
+#cardDock .cardDragSource>*{opacity:.35}
+.cardDragPreview{
+ position:fixed;inset:0 auto auto 0;z-index:10000;pointer-events:none;max-width:calc(100vw - 16px);
+ width:240px;color:var(--text);font:500 14px/1.35 var(--ui)
+}
+.cardDragFace{
+ display:flex;align-items:center;gap:12px;padding:8px 12px 8px 8px;border-radius:14px;
+ background:var(--panel);border:2px solid var(--accent);box-shadow:0 12px 28px #0004,0 3px 6px #0002
+}
+.cardDragFace :is(.deckThumb,.sceneCover){
+ position:relative;display:grid;place-items:center;flex:none;width:52px;height:52px;
+ overflow:hidden;border-radius:8px;background:var(--tint);color:var(--accent);font-size:22px
+}
+.cardDragLabel{display:grid;min-width:0;gap:3px;flex:1}
+.cardDragLabel b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cardDragLabel span,.cardDragCount{color:var(--accent);font-size:12px}
+.cardDragCount{padding:4px 8px;border-radius:16px;background:var(--tint)}
+@media(prefers-reduced-motion:no-preference){
+ .cardDragFace{animation:cardLift .18s cubic-bezier(.2,.8,.3,1.35)}
+ #cardDock .cardDragSource>*{transition:opacity .15s}
+ @keyframes cardLift{from{transform:translateY(12px) scale(.86)}}
+}
 #randomPicks{margin:0;padding:14px var(--pad) 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--panel)}
 .randomPickHead,.randomGroupHead,.randomCard{display:flex;align-items:center;min-width:0}
 .randomPickHead{margin-bottom:12px}
@@ -355,6 +380,7 @@ body.manualMode #cardDock #castError{display:none}
 #libraryPreview #libraryMeta,#libraryPreview #libraryNegative{font-size:13px;color:var(--muted)}
 #libraryPreview p:not(:first-child,:empty){display:block;margin-top:12px}
 #libraryError{color:var(--danger)}
+#sceneAdapterWarning{color:var(--accent);line-height:1.45;overflow-wrap:anywhere;margin:12px 0 0}
 #cardResults{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:16px 12px;align-content:start;max-height:54dvh;overflow:auto;scrollbar-width:thin}
 #cardDialog .cardTile{display:grid;gap:4px;align-content:start;background:none;text-align:left;min-width:0;padding:4px;border:none}
 .cardTile .deckThumb{width:100%;font-size:32px;margin-bottom:4px}

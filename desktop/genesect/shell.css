@@ -187,11 +187,14 @@ nav>hr{margin-block:4px}
 #updateVersion.available{color:var(--accent);background:var(--tint)}
 #updateVersion.available:before{content:'↑';font-weight:bold}
 .mini #updateVersion{font-size:10px;overflow:hidden}
-#updatesDialog{width:min(540px,94vw);max-height:90dvh;padding:20px 22px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:15px;box-shadow:0 16px 70px #0005}
+#updatesDialog{width:min(660px,94vw);max-height:90dvh;padding:16px 22px 18px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:15px;box-shadow:0 16px 70px #0005}
+#updatesDialog[open]{display:flex;flex-direction:column;overflow:hidden}
+#updatesDialog #updateControls{display:flex;flex-direction:column;min-height:0}
+#updatesDialog .upScroll{overflow:auto;overscroll-behavior:contain;margin-right:-14px;padding-right:14px;scrollbar-width:thin;mask-image:linear-gradient(transparent,#000 9px,#000 calc(100% - 13px),transparent)}
 #updatesDialog::backdrop{background:#09090c99}
 #updatesDialog h2{margin:0;font:600 19px/1.4 "Segoe UI",sans-serif}
 #updatesDialog .upRow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-#updatesDialog #updateControls{margin-top:14px}
+#updatesDialog #updateControls{margin-top:10px}
 #updatesDialog button,#upChannel{min-height:34px;padding:6px 12px;color:inherit;background:var(--hover);font:600 13px "Segoe UI",sans-serif;border:1px solid var(--line);border-radius:7px;cursor:pointer}
 @supports (appearance:base-select){
  #upChannel,#upChannel::picker(select){appearance:base-select}
@@ -209,17 +212,11 @@ nav>hr{margin-block:4px}
 #updatesDialog button:hover:not(:disabled){border-color:var(--dim)}
 #updatesDialog #upClose{padding:0 9px;background:transparent;font-size:21px;border-color:transparent}
 #updatesDialog #upInstall{background:var(--accent);color:var(--nav)}
-#updatesDialog label{display:flex;width:fit-content;gap:8px;align-items:center;margin:14px 0;cursor:pointer}
-#upAuto,#upProgress{margin:0;accent-color:var(--accent)}
-#upInfo{padding:14px 16px;background:var(--nav);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
-#upInfo small:not(:empty){display:block;margin-top:8px}
-#upProgress{width:100%;height:8px}
-#updatesDialog p{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--soft);margin:8px 0}
-#updatesDialog p:empty{display:none}
-#upHistory{margin:16px 0}#upHistory summary{cursor:pointer;color:var(--soft)}
-#upHistory div{max-height:28vh;overflow:auto;padding-top:12px}
-#upHistory p{margin-bottom:16px}
-.upBottom{border-top:1px solid var(--line);padding-top:16px}
+#updatesDialog .upBottom{flex:none}
+@media(max-height:460px){
+ #updatesDialog[open]{overflow:auto}
+ #updatesDialog #updateControls{min-height:auto}
+}
 #upCheck{margin-right:auto}
 :root[data-theme=light] #status.error:before{background:#c84945}
 main{grid-column:2;grid-row:2;min-height:0;min-width:0;background:var(--bg)}

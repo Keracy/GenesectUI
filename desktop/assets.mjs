@@ -54,6 +54,7 @@ for (const name of [
   ...modules,
   'index.html',
   'shell.css',
+  'updates.css',
   'shell.js',
   'workspace.html',
   'editor.css',

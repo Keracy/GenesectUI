@@ -1035,6 +1035,7 @@
   <textarea id="sceneInsertText" rows="3" maxlength="16000" spellcheck="false"></textarea>
   <div id="sceneInsertOptions"></div>
  </div>
+ <p id="sceneAdapterWarning" role="status" hidden></p>
  <p id="libraryError" role="alert"></p>
  <div class="cardBottom">
   <button type="button" id="removeTemplate">Удалить из библиотеки</button>
@@ -1361,22 +1362,23 @@
 <dialog id="modelCatalog" aria-labelledby="modelCatalogTitle">
  <div class="mcTop">
   <h2 id="modelCatalogTitle" data-mc-icon="hub">Хаб моделей</h2>
-  <div id="mcProviders" role="group" aria-label="Источник моделей">
-   <button type="button" data-service="civitai" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7Z"/><path d="m15 9-3-1.6L8 10v4l4 2.5 3-1.6"/></svg>Civitai</button>
-   <button type="button" data-service="hf" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10v.5m6-.5v.5M9 14q3 4 6 0"/></svg>Hugging Face</button>
+  <div id="mcProviders" role="tablist" aria-label="Источник моделей">
+   <button type="button" id="mcCivitai" role="tab" data-service="civitai" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7Z"/><path d="m15 9-3-1.6L8 10v4l4 2.5 3-1.6"/></svg>Civitai</button>
+   <button type="button" id="mcHuggingFace" role="tab" data-service="hf" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10v.5m6-.5v.5M9 14q3 4 6 0"/></svg>Hugging Face</button>
+   <button type="button" id="mcPacks" role="tab" data-service="presets" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Z M2 12l10 5 10-5 M2 16l10 5 10-5"/></svg>Genesect Presets</button>
   </div>
-  <button type="button" id="mcPacks" aria-pressed="false">Комплекты</button>
   <button type="button" id="mcKeyToggle" aria-controls="mcAccess" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 8-8 2 2m-5 1 2 2"/></svg>API-ключ</button>
   <button type="button" id="modelCatalogClose" data-mc-icon="close" aria-label="Закрыть хаб моделей" title="Закрыть хаб моделей"></button>
  </div>
- <div id="packPanel" hidden>
+ <div id="packPanel" role="tabpanel" aria-labelledby="mcPacks" hidden>
   <section class="mcPanel">
-   <label>Архитектура<select id="packArch"><option value="moss_image">MOSS-Image</option><option value="anima">Anima</option></select></label>
+   <label>Архитектура<select id="packArch"><option value="krea2">Krea 2</option><option value="moss_image">MOSS-Image</option><option value="anima">Anima</option></select></label>
    <div id="packFiles"></div>
+   <small id="packHint" hidden></small>
    <div class="mcRow"><strong id="packTotal"></strong><button type="button" class="primary" id="installPack">Установить комплект</button></div>
   </section>
  </div>
- <div id="mcBody">
+ <div id="mcBody" role="tabpanel" aria-labelledby="mcCivitai">
   <div id="mcViewport">
    <div id="mcAccess" class="mcPanel" hidden>
     <div class="mcRow">
