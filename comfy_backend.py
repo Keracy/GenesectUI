@@ -164,8 +164,30 @@ def catalog():
     return result
 
 
-def control_models():
-    return choices("ControlNetLoader","control_net_name")
+def control_kind(name):
+    """Only specialize known pose/depth files. Union can drive either input."""
+    stem = Path(name).stem.casefold()
+    if "union" in stem:
+        return None
+    if re.search(r"(?:^|[-_ .])(?:open|dw)?pose(?:$|[-_ .])", stem):
+        return "openpose"
+    if re.search(r"(?:^|[-_ .])depth(?:$|[-_ .])", stem):
+        return "depth"
+    return None
+
+
+def control_models(arch="unknown"):
+    if arch == "anima":
+        try:
+            names = choices("ModelPatchLoader", "name")
+        except KeyError:
+            raise ValueError("Обновите ComfyUI для поддержки Anima LLLite.") from None
+    elif not registry.PROFILES[arch]["features"]["control"]:
+        return []
+    else:
+        names = choices("ControlNetLoader", "control_net_name")
+    dirs = model_dirs()
+    return [name for name in names if adapter_compatible(dirs, "controlnet", name, arch)]
 
 
 def model_dirs():
@@ -262,6 +284,16 @@ def resolve(data, *, live=False, item=None):
 
 
 def adapter_compatible(dirs, kind, name, arch):
+    if kind == "controlnet" and arch == "anima":
+        if not control_kind(name) or not name.lower().endswith(".safetensors"):
+            return False
+        path = registry.locate(dirs["model_patches"], name)
+        if path:
+            return registry.compatible(path, arch, "model_patches")
+        # A separate ComfyUI installation can report names outside the local roots.
+        return Path(name).name.casefold() in (
+            Path(registry.FILES[key]["path"]).name for key in ("animaLLLitePose", "animaLLLiteDepth")
+        )
     if arch == "unknown":
         return True
     if kind == "controlnet" and not registry.PROFILES[arch]["features"]["control"]:
@@ -352,9 +384,20 @@ def check_cancel(progress, job=None):
     raise RenderCancelled()
 
 
+def release_cache(prompt_id):
+    """Only the bundled extension can verify ownership before freeing memory."""
+    try:
+        api("/genesect/release", {"prompt_id": prompt_id}, timeout=3)
+    except RuntimeError as exc:
+        # Older and external engines manage their own cache.
+        if "HTTP 404" not in str(exc):
+            print(f"Не удалось освободить кэш ComfyUI: {exc}", file=sys.stderr)
+
+
 def wait_result(job,ws,progress,*,finished_on_disk=None,unconfirmed=False):
     # A busy local backend can miss individual polls for minutes during heavy I/O.
     # Retry only the idempotent read. Real execution failures still end the job.
+    progress["prompt_id"] = job
     offline_since=None
     delay=1.0
     start = check = time.monotonic()
@@ -398,8 +441,12 @@ def wait_result(job,ws,progress,*,finished_on_disk=None,unconfirmed=False):
                                 step+=2 if node=="wan14_low" else 0
                                 total=4
                             progress.update(active=True,step=step,total_steps=total,
+                                            pass_id=progress.get("passes", {}).get(node) if 0 < step < total else None,
                                             phase="ComfyUI · Upscale" if node=="refine" else "ComfyUI")
+                        elif event["type"]=="executing":
+                            progress.pop("pass_id", None)
                         elif event["type"] in ("execution_success","execution_error","execution_interrupted"):
+                            progress.pop("pass_id", None)
                             check=0
             except Exception as exc:
                 if not isinstance(exc, TimeoutError) and type(exc).__name__!="WebSocketTimeoutException":
@@ -465,9 +512,9 @@ REFERENCE_ROLES = {
 def build(p, token, source, adapters):
     w,h=map(int,p["size"].split("x"))
     graph={}
-    def add(name,kind,**inputs):
-        graph[name]=dict(class_type=kind,inputs=inputs)
-        return [name,0]
+    def add(node_id,kind,**inputs):
+        graph[node_id]=dict(class_type=kind,inputs=inputs)
+        return [node_id,0]
     item = describe_model(p["checkpoint"], model_dirs())
     p = {**item["defaults"], **p, **resolve(p, live=True, item=item)}
     ckpt, arch = p["checkpoint"], p["architecture"]
@@ -480,6 +527,10 @@ def build(p, token, source, adapters):
     if p.get("controls") and not profile["features"]["control"]:
         raise ValueError(f"Обычный ControlNet SDXL / SD 1.5 несовместим с {profile['label']}.")
     for control in p.get("controls", []):
+        if arch == "anima":
+            kind = control_kind(control["model"])
+            if not kind or kind != control.get("kind"):
+                raise ValueError("Выберите модель ControlNet LLLite для соответствующей карты Anima.")
         check_adapter(dirs, "controlnet", control["model"], arch)
     if profile["clip_type"]:
         model=add("base",profile["loader"],unet_name=ckpt,weight_dtype="default")
@@ -527,23 +578,29 @@ def build(p, token, source, adapters):
     loaded_controls = {}
     def sample(node,latent,steps,denoise):
         pos,neg = positive,negative
+        stage_model = model
         stage = "first" if node=="sample" else "hires"
         for i,control in enumerate(p.get("controls",[])):
             if not control[stage]:
                 continue
             name = control["model"]
             if name not in loaded_controls:
-                loaded_controls[name] = add("control"+str(i),"ControlNetLoader",control_net_name=name)
+                loader = "control"+str(i)
+                loaded_controls[name] = (add(loader, "ModelPatchLoader", name=name) if arch == "anima"
+                                         else add(loader, "ControlNetLoader", control_net_name=name))
             net = loaded_controls[name]
-            if "union" in name.lower():
-                net = add("union"+str(i),"SetUnionControlNetType",control_net=net,type=control["kind"])
             image = add("map"+str(i),"LoadImage",image=f"{token}_map{i}.png")
             apply = node+"Control"+str(i)
-            pos = add(apply,"ControlNetApplyAdvanced",positive=pos,negative=neg,
-                      image=image,control_net=net,vae=vae,strength=control["strength"],
-                      start_percent=control["start"]/100,end_percent=control["end"]/100)
+            settings = dict(image=image, strength=control["strength"],
+                            start_percent=control["start"]/100, end_percent=control["end"]/100)
+            if arch == "anima":
+                stage_model = add(apply, "AnimaLLLiteApply", model=stage_model, model_patch=net, **settings)
+                continue
+            if "union" in name.lower():
+                net = add("union"+str(i),"SetUnionControlNetType",control_net=net,type=control["kind"])
+            pos = add(apply,"ControlNetApplyAdvanced",positive=pos,negative=neg,control_net=net,vae=vae,**settings)
             neg = [apply,1]
-        return add(node,"KSampler",model=model,positive=pos,negative=neg,
+        return add(node,"KSampler",model=stage_model,positive=pos,negative=neg,
                    seed=p["seed"],steps=steps,cfg=p["guidance"],
                    sampler_name=p["sampler"],scheduler=p["scheduler"],
                    latent_image=latent,denoise=denoise)
@@ -593,11 +650,52 @@ def build(p, token, source, adapters):
     return graph,(w,h)
 
 
-def render(p, progress, *, original=None, saved=None):
+def enable_early_finish(graph):
+    """Keep regular KSampler graphs compatible with externally started ComfyUI."""
+    nodes = [name for name in ("sample", "refine") if name in graph]
+    if not nodes:
+        return {}
+    try:
+        if "GenesectKSampler" not in api("/object_info/GenesectKSampler", timeout=2):
+            return {}
+    except RuntimeError:
+        return {}
+    passes = {name: secrets.token_hex(16) for name in nodes}
+    for name, key in passes.items():
+        graph[name]["class_type"] = "GenesectKSampler"
+        graph[name]["inputs"]["pass_id"] = key
+    return passes
+
+
+def decode_graph(p, token, filename):
+    """Decode a deferred SD frame with the same loader and unmodified latent."""
+    w, h = map(int, p["size"].split("x"))
+    return {
+        "base": dict(class_type="CheckpointLoaderSimple", inputs=dict(ckpt_name=p["checkpoint"])),
+        "input": dict(class_type="LoadLatent", inputs=dict(latent=filename)),
+        "decode": dict(class_type="VAEDecode", inputs=dict(samples=["input", 0], vae=["base", 2])),
+        "image": dict(class_type="SaveImage", inputs=dict(images=["decode", 0], filename_prefix=token)),
+    }, (w, h)
+
+
+def enable_adaptive_decode(graph):
+    if "decode" not in graph or graph.get("base", {}).get("class_type") != "CheckpointLoaderSimple":
+        return
+    try:
+        if "GenesectVAEDecode" in api("/object_info/GenesectVAEDecode", timeout=2):
+            graph["decode"]["class_type"] = "GenesectVAEDecode"
+    except RuntimeError:
+        pass  # External ComfyUI without the bundled extension.
+
+
+def render(p, progress, *, original=None, saved=None, latent_only=False, decode_only=False, previous=None):
     """Use one independent graph per pass. Only consume files with our random prefix."""
     check_cancel(progress)
     token="pr"+secrets.token_hex(16)
     spec=p.get("upscale") or p.get("hires") or {}
+    if (latent_only and (spec or decode_only or original is not None or saved is not None)
+            or decode_only and (spec or not saved)):
+        raise ValueError("Неверный режим обработки латента.")
     latent_mode=(spec.get("upscaler") or "latent").strip().lower().startswith("latent")
     source=None
     ws=job=None
@@ -616,29 +714,56 @@ def render(p, progress, *, original=None, saved=None):
             with path.open("xb") as file:
                 inputs.append(path)
                 file.write(p["_maps"][control["map"]])
-        if original is not None:
+        if original is not None or saved is not None:
             use_latent=latent_mode and saved is not None
             source=HOME/"input"/(token+(".latent" if use_latent else ".png"))
             with source.open("xb") as file:
                 file.write(saved if use_latent else original)
-        graph,dimensions=build(p,token,source.name if source else None,catalog() if p.get("loras") else {})
+        if decode_only:
+            graph,dimensions=decode_graph(p,token,source.name)
+        else:
+            graph,dimensions=build(p,token,source.name if source else None,catalog() if p.get("loras") else {})
+        if latent_only:
+            # SaveLatent is itself an output node. Skip both VAE and PNG encoding.
+            del graph["decode"], graph["image"]
+        else:
+            enable_adaptive_decode(graph)
+        if previous is not None and graph["decode"]["class_type"] == "GenesectVAEDecode":
+            # Keep CLIP and LoRA nodes in the current graph's cache. An extra
+            # decode-only graph between pairs would invalidate them.
+            path = HOME/"input"/(token+"_previous.latent")
+            with path.open("xb") as file:
+                inputs.append(path)
+                file.write(previous)
+            graph["previous"] = dict(class_type="LoadLatent", inputs=dict(latent=path.name))
+            graph["previousDecode"] = dict(class_type="GenesectVAEDecode", inputs=dict(
+                samples=["previous", 0], vae=graph["decode"]["inputs"]["vae"], after=["decode", 0]))
+            graph["previousImage"] = dict(class_type="SaveImage", inputs=dict(
+                images=["previousDecode", 0], filename_prefix=token))
         ident,ws=connect()
         preview = progress.get("preview_enabled", False)
         # The series can be cancelled concurrently, even between two passes.
-        for field in ("preview", "eta_seconds", "reconnecting"):
+        for field in ("preview", "eta_seconds", "reconnecting", "pass_id", "passes", "finishing"):
             progress.pop(field, None)
-        progress.update(active=True,phase="ComfyUI",step=0,total_steps=0,preview_enabled=preview)
+        progress.update(active=True,phase="decode" if decode_only else "ComfyUI",
+                        step=0,total_steps=0,preview_enabled=preview)
         request = dict(prompt=graph,client_id=ident,prompt_id=str(uuid.uuid4()))
         if preview and ws is not None:
             request["extra_data"] = {"preview_method":"latent2rgb"}
+            progress["passes"] = enable_early_finish(graph)
         check_cancel(progress)
         try:
             job=api("/prompt",request,timeout=30)["prompt_id"]
         except ConnectionUnavailable:
             # The server may have accepted the graph before the response was lost.
+            progress["prompt_id"] = request["prompt_id"]
             check_cancel(progress, request["prompt_id"])
             raise
         outputs=wait_result(job,ws,progress)
+        for name in progress.get("passes", {}):
+            completed = outputs.get(name, {}).get("finished_steps")
+            if completed and type(completed[0]) is int:
+                progress.setdefault("finished_steps", {})[name] = completed[0]
         def read(node,field,ext):
             item=outputs[node][field][0]
             filename=item["filename"]
@@ -648,12 +773,21 @@ def render(p, progress, *, original=None, saved=None):
             if path.is_symlink() or not path.is_file():
                 raise RuntimeError("Проверьте папку вывода локальной установки ComfyUI.")
             return path.read_bytes()
-        png=read("image","images","png")
-        if not png.startswith(b"\x89PNG\r\n\x1a\n") or tuple(int.from_bytes(png[i:i+4],"big") for i in (16,20))!=dimensions:
-            raise RuntimeError("ComfyUI вернул неверный размер или формат кадра.")
-        latent=read("latent","latents","latent") if not spec else None
+        if latent_only:
+            return None,read("latent","latents","latent")
+        progress["decode_info"] = outputs.get("decode", {}).get("decode_mode", ["standard"])[0]
+        def image(node):
+            png=read(node,"images","png")
+            if not png.startswith(b"\x89PNG\r\n\x1a\n") or tuple(int.from_bytes(png[i:i+4],"big") for i in (16,20))!=dimensions:
+                raise RuntimeError("ComfyUI вернул неверный размер или формат кадра.")
+            return png
+        png=image("image")
+        if "previousImage" in graph:
+            progress["previous_png"] = image("previousImage")
+        latent=read("latent","latents","latent") if not spec and not decode_only else None
         return png,latent
     finally:
+        progress.pop("pass_id", None)
         if ws is not None:
             try: ws.close(timeout=.2)
             except Exception: pass

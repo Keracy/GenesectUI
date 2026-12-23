@@ -229,15 +229,16 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(path.read_bytes(), original)
         self.assertTrue((root / "AI_Models/checkpoints").is_dir())
 
-    def test_gpu_profiles_are_opt_in_and_allowlisted(self):
-        default = ("--cache-none", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2")
+    def test_gpu_profiles_reuse_nodes_by_default_and_are_allowlisted(self):
+        default = ("--cache-classic", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2")
         self.assertEqual(host.api.gpu_options(), default)
-        for profile in ("cache", "reserve", "standard"):
+        for profile in ("cache", "reserve", "standard", "none"):
             host.api.command("/layout/preferences", {"changes": {"gpuProfile": profile}})
             flags = host.api.gpu_options()
             self.assertEqual(flags[-1], "4" if profile == "reserve" else "2")
             self.assertEqual("--cache-lru" in flags, profile == "cache")
-            self.assertEqual("--cache-none" in flags, profile != "cache")
+            self.assertEqual("--cache-classic" in flags, profile in ("standard", "reserve"))
+            self.assertEqual("--cache-none" in flags, profile == "none")
         for value in ("--listen", ["--port", "8888"], 1):
             with self.assertRaises(ValueError):
                 host.api.command("/layout/preferences", {"changes": {"gpuProfile": value}})

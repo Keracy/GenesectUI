@@ -15,6 +15,8 @@ body{--left:var(--width-left,372px);--right:var(--width-right,316px);--pad:clamp
 body main{height:100dvh;width:100%;margin:0;padding:0;gap:0;align-items:stretch;grid-template-columns:var(--left) minmax(0,1fr) var(--right);grid-template-rows:minmax(0,1fr)}
 #workspace,#settings,#studioStage,#vidResults{min-height:0;min-width:0;grid-row:1;scrollbar-width:thin}
 #workspace,#settings{background:var(--panel)}
+/* Keep absolutely positioned labels inside their own scrolling panel. */
+#workspace,#railScroll,#railDock{position:relative}
 #workspace{grid-column:1;overflow:auto;border-right:1px solid var(--line);scroll-padding-top:56px}
 #studioStage,#vidResults{grid-column:2}
 body main #settings{position:static;display:flex;flex-direction:column;max-height:none;gap:0;grid-column:3;border-left:1px solid var(--line)}
@@ -255,6 +257,8 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 .liveRow{display:flex;align-items:baseline;color:var(--muted);gap:10px;line-height:20px;flex-wrap:wrap}
 #livePhase{font-weight:600;color:var(--text)}
 #liveStep{margin-left:auto}
+#liveStatus #finishPass:not([hidden]){padding:4px 10px;min-height:30px;color:var(--text);background:var(--panel);border:1px solid var(--edge)}
+#liveStatus #finishPass:hover:enabled{background:var(--hover);border-color:var(--accent)}
 #livePercent{color:var(--accent);min-width:4ch;text-align:right}
 #liveBar{display:block;width:100%;height:4px;appearance:none;border:none;border-radius:4px;overflow:hidden;margin:8px 0 0;background:var(--line)}
 #liveBar::-webkit-progress-bar{background:var(--line)}

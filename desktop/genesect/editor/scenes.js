@@ -426,7 +426,17 @@ export function mountScenes(ui) {
       negative: row.querySelector('.exclude').value,
       ...(name ? { name } : {}),
       ...(row.dataset.cover ? { cover: row.dataset.cover } : {}),
-      ...(row.controlDraft.length ? { controls: row.controlDraft } : {}),
+      ...(row.controlDraft.length
+        ? {
+            // Unopened scenes have no mounted selects to update on checkpoint changes.
+            controls: row.controlsMounted
+              ? row.controlDraft
+              : row.controlDraft.map((c) => ({
+                  ...c,
+                  model: ui.controlModel(c.kind, c.model) || c.model,
+                })),
+          }
+        : {}),
       ...(row.controlDraft.length && row.querySelector('.sceneFit').checked ? { control_fit: true } : {}),
       ...(guidance ? { guidance } : {}),
       ...(loras.length ? { loras } : {}),

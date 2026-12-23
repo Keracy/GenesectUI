@@ -9,7 +9,7 @@ if not errorlevel 1 (
   exit /b 0
 )
 echo Keep this window open. The editor runs independently.
-".\python_embeded\python.exe" -s "ComfyUI\main.py" --windows-standalone-build --disable-auto-launch --listen 127.0.0.1 --port 8188 --offline --disable-metadata --cache-none --disable-async-offload --disable-pinned-memory --reserve-vram 2
+".\python_embeded\python.exe" -s "ComfyUI\main.py" --windows-standalone-build --extra-model-paths-config ..\desktop\genesect_nodes.yaml --disable-auto-launch --listen 127.0.0.1 --port 8188 --offline --disable-metadata --cache-classic --disable-async-offload --disable-pinned-memory --reserve-vram 2
 if not errorlevel 1 exit /b 0
 :failed
 echo ComfyUI stopped. Check the message above.

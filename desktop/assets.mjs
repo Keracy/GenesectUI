@@ -21,6 +21,10 @@ async function copyFile(source, path) {
   emitted.add(path);
 }
 await mkdir(out, { recursive: true });
+await mkdir(join(dist, 'genesect_nodes'), { recursive: true });
+for (const name of ['genesect_nodes.yaml', 'genesect_nodes/finish.py']) {
+  await copyFile(join(here, name), join(dist, name));
+}
 await copyFile(join(here, '..', 'installer', 'catalog.json'), join(here, 'dist', 'catalog.json'));
 for (const name of [
   'genesect_contracts.py',

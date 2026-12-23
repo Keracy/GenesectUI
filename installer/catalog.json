@@ -137,6 +137,13 @@
       ]
     },
     {
+      "id": "animaLLLite",
+      "name": "Anima LLLite · Pose + Depth",
+      "category": "control",
+      "description": "Управление позой и глубиной для Anima. Для обработки фотографий выберите модели в разделе «Разметка».",
+      "files": ["animaLLLitePose", "animaLLLiteDepth"]
+    },
+    {
       "id": "cnPose",
       "name": "ControlNet OpenPose · SDXL",
       "category": "control",
@@ -554,6 +561,18 @@
       "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/vae/qwen_image_vae.safetensors",
       "size": 253806246,
       "sha": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+    },
+    "animaLLLitePose": {
+      "path": "Backend/ComfyUI/models/model_patches/anima-lllite-pose-1.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Anima-LLLite/resolve/5b79999eead3359a3b888af05ae868d5abed34a2/model_patches/anima-lllite-pose-1.safetensors",
+      "size": 23310040,
+      "sha": "ddb543be5e74ce8ca79ae45807aa0c1328a4888e00706727c6fd7100dde7c864"
+    },
+    "animaLLLiteDepth": {
+      "path": "Backend/ComfyUI/models/model_patches/anima-lllite-depth-1.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Anima-LLLite/resolve/5b79999eead3359a3b888af05ae868d5abed34a2/model_patches/anima-lllite-depth-1.safetensors",
+      "size": 7864128,
+      "sha": "81357e51cd59874b4fbdda1eb3117aa73eafe36cc7efb9cf80a152d6bc8d0602"
     },
     "cnPose": {
       "path": "Backend/ComfyUI/models/controlnet/xinsir-openpose-sdxl.safetensors",

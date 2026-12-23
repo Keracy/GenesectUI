@@ -962,11 +962,11 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 #engineOpen.problem::after{content:"";position:absolute;right:4px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--danger)}
 #engineDialog{
  width:min(600px,94vw);padding:0;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 50px #0004;
- --engine-pad:22px;margin-block:max(3dvh,50dvh - 336px) auto;max-height:min(94dvh,50dvh + 314px);overflow:hidden
+ --engine-pad:22px;margin:auto;block-size:min(672px,94dvh);overflow:hidden
 }
 #engineDialog[open]{display:flex;flex-direction:column}
 #engineDialog .engineTitle{padding:14px var(--engine-pad);border-bottom:1px solid var(--line)}
-#engineDialog .engineBody{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 var(--engine-pad) 10px}
+#engineDialog .engineBody{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;padding:0 var(--engine-pad) 10px}
 .engineBody>h3{margin:18px 0 5px;color:var(--muted);font:600 12px/18px var(--ui);letter-spacing:.07em;text-transform:uppercase}
 .engineBody>details{margin:0;padding:0;border:0}
 .engineBody>details+details,.engineBody>#engineTransfer+details{border-top:1px solid var(--line)}

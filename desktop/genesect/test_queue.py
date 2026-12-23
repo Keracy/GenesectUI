@@ -105,6 +105,104 @@ class QueueTest(unittest.TestCase):
         data = dict(w=1024, h=1024, prompt=prompt, tab_id=prompt, sampler="euler_ancestral")
         return app.command("/manual/start", {**data, **kwargs})
 
+    def test_pair_decodes_once_per_frame_in_gallery_order(self):
+        steps = []
+        def render(data, progress, **kwargs):
+            seed = data["seed"]
+            progress["decode_info"] = "pair"
+            action = "decode" if kwargs.get("decode_only") else "sample" if kwargs.get("latent_only") else "both"
+            steps.append((seed, action))
+            latent = str(seed).encode()
+            if action == "decode":
+                self.assertEqual(kwargs["saved"], latent)
+            if kwargs.get("previous"):
+                progress["previous_png"] = b"png" + kwargs["previous"]
+            return (None if action == "sample" else b"png" + latent), latent
+
+        with patch.object(app.comfy, "render", render):
+            self.submit("garden", count=6, architecture="sdxl")
+            self.wait_idle()
+        self.assertFalse(app.JOBS.task.get("error"))
+        self.assertEqual([s for _,s in steps], ["both","sample","both","sample","both","both"])
+        frames = app.command("/studio/frames", dict(tab_id="garden"))["frames"]
+        expected = [seed for seed, _ in steps]
+        for ref, seed in zip(frames, expected, strict=True):
+            path = app.gallery_file(ref["series"],ref["file"])
+            self.assertEqual(path.read_bytes(), b"png"+str(seed).encode())
+            self.assertEqual(app.saved_latent(path), str(seed).encode())
+
+    def test_stop_after_deferred_sample_flushes_only_current_frame(self):
+        def render(data, progress, **kwargs):
+            progress["decode_info"] = "pair"
+            self.calls.append(data["seed"])
+            if kwargs.get("latent_only"):
+                app.command("/manual/stop", {"series":app.JOBS.task["series"]})
+                return None, b"saved"
+            return b"png", b"saved"
+        with patch.object(app.comfy, "render", render):
+            self.submit("garden", count=4, architecture="sdxl")
+            self.wait_idle()
+        self.assertEqual(app.JOBS.task["done"], 2)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.calls[1], self.calls[2])
+
+    def test_pair_failure_keeps_first_and_early_finish_is_not_deferred(self):
+        def render(data, progress, **kwargs):
+            progress["decode_info"] = "pair"
+            if not kwargs.get("decode_only"):
+                self.calls.append(data["seed"])
+                if len(self.calls) == 2:
+                    progress["finished_steps"] = {"sample": 4}
+                if len(self.calls) == 4:
+                    raise ValueError("sample failed")
+            return (None if kwargs.get("latent_only") else b"png"), b"saved"
+        with patch.object(app.comfy, "render", render):
+            self.submit("garden", count=4, architecture="sdxl")
+            self.wait_idle()
+        self.assertEqual(app.JOBS.task["error"], "sample failed")
+        self.assertEqual(app.JOBS.task["done"], 3)
+        rows = app.series_queue(app.JOBS.task["series"])["images"]
+        self.assertEqual(rows[1]["finished_steps"], {"sample":4})
+        self.assertNotIn("finished_steps", rows[2])
+
+    def test_pair_requires_compatible_simple_frames(self):
+        opts = dict(architecture="sdxl", size="1024x1024", checkpoint="base")
+        self.assertTrue(app.pair_compatible(opts, {}, {}))
+        for other in (dict(size="512x512"), dict(controls=[{}]), dict(loras=[dict(id="new")])):
+            self.assertFalse(app.pair_compatible(opts, {}, other))
+        for change in (dict(architecture="anima"), dict(hires=dict(scale=2)), dict(controls=[{}])):
+            self.assertFalse(app.pair_compatible(dict(opts, **change), {}, {}))
+
+    def test_separate_upscale_skips_intermediate_png_only_for_latent(self):
+        for method in ("latent", "latent-nearest", "lanczos"):
+            latent = method.startswith("latent")
+            with patch.object(app.comfy, "render", side_effect=[
+                    (None if latent else b"png", b"saved"), (b"output", None)]) as renderer, \
+                    patch.object(app, "verify_upscale"):
+                self.submit("garden", mode="upscale", upscaler=method, scale=1.5, denoise=.35)
+                self.wait_idle()
+            self.assertFalse(app.JOBS.task.get("error"))
+            self.assertEqual(renderer.call_args_list[0].kwargs["latent_only"], latent)
+            self.assertEqual(renderer.call_args.kwargs, dict(original=None if latent else b"png", saved=b"saved"))
+
+    def test_early_finish_only_changes_recorded_steps_for_one_frame(self):
+        def finish_first(data, progress, **kwargs):
+            if not self.calls:
+                progress["finished_steps"] = {"sample": 7, "refine": 4}
+            return self.fake_render(data, progress, **kwargs)
+
+        with patch.object(app.comfy, "render", finish_first), patch.object(app, "verify_upscale"):
+            self.submit("garden", count=2, mode="hires", scale=1.5, denoise=.35, steps=20, refine=12)
+            self.wait_idle()
+        self.assertEqual(app.JOBS.task["done"], 2)
+        frames = app.command("/studio/frames", dict(tab_id="garden"))["frames"]
+        settings = [app.gallery_details(frame)["settings"] for frame in frames]
+        self.assertEqual(settings[0]["finished_steps"], 7)
+        self.assertEqual(settings[0]["upscale"]["finished_steps"], 4)
+        self.assertNotIn("finished_steps", settings[1])
+        self.assertNotIn("finished_steps", settings[1]["upscale"])
+        self.assertEqual(app.frame_recipe(frames[0])["steps"], 20)
+
     def test_queue_contracts_keep_private_payloads_out_of_snapshots(self):
         app.command("/queue/hold", dict(hold=True))
         self.submit("garden")
@@ -122,6 +220,44 @@ class QueueTest(unittest.TestCase):
         for entry in snapshot["queue"]["waiting"]:
             self.assertEqual(set(entry), contracts.JobInfo.__required_keys__)
         self.assertEqual(set(app.frame_ref(Path("folder/frame.png"))), contracts.FrameRef.__required_keys__)
+
+    def test_loader_cache_spans_frames_and_ready_jobs_then_releases_once(self):
+        released = threading.Event()
+        def render(data, progress, **kwargs):
+            progress["prompt_id"] = f"prompt-{len(self.calls)}"
+            return self.fake_render(data, progress, **kwargs)
+
+        with patch.object(app.comfy, "render", render), \
+                patch.object(app.comfy, "release_cache", side_effect=lambda _: released.set()) as release:
+            app.command("/queue/hold", dict(hold=True))
+            self.submit("garden", count=20)
+            self.submit("sky", count=2)
+            app.command("/queue/hold", dict(hold=False))
+            self.wait_idle()
+            self.assertTrue(released.wait(1))
+            self.assertEqual(len(self.calls), 22)
+            release.assert_called_once_with("prompt-21")
+            self.assertIsNone(app.JOBS.last_prompt_id)
+
+    def test_paused_or_failed_worker_releases_cache(self):
+        released = threading.Event()
+        def render(data, progress, **kwargs):
+            progress["prompt_id"] = data["prompt"]
+            return self.fake_render(data, progress, **kwargs)
+
+        with patch.object(app.comfy, "render", render), \
+                patch.object(app.comfy, "release_cache", side_effect=lambda _: released.set()) as release:
+            job = app.command("/start", dict(template="series", count=2, w=1024, h=1024,
+                                             single=True, sampler="second"))["task"]["accepted"]
+            self.assertTrue(released.wait(3))
+            release.assert_called_once_with("series")
+            self.assertTrue(app.queue_snapshot()["paused"])
+            app.command("/queue/discard", job)
+            released.clear()
+            self.submit("error")
+            self.assertTrue(released.wait(3))
+            release.assert_called_with("error")
+            self.assertTrue(app.JOBS.task["error"])
 
     def test_default_prompt_does_not_change_submissions_or_repeats(self):
         app.command("/layout/preferences", dict(changes={"qualityPrompt": "  best quality, highres, "}))

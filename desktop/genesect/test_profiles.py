@@ -146,6 +146,64 @@ class ImageProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "совместимость"):
             comfy.build(dict(d,loras=[dict(id="ink",weight=1)]),"test",None,{"ink":"ink_sdxl.safetensors"})
 
+    def test_anima_lllite_catalog_queue_and_passes(self):
+        file = self.model("anima", ANIMA)
+        self.enable("anima")
+        folder = self.home / "models/model_patches"
+        folder.mkdir(parents=True)
+        pose, depth = "anima-lllite-pose-1.safetensors", "anima-lllite-depth-1.safetensors"
+        wrong = "other-depth.safetensors"
+        tensors = {"lllite_conditioning1.conv1.weight":[16,3,4,4],
+                   "lllite_dit_blocks_0_self_attn_q_proj.down.weight":[1]}
+        for name in (pose, depth, "anima-lllite-lineart-1.safetensors"):
+            (folder/name).write_bytes(weights(tensors))
+        (folder/wrong).write_bytes(weights(SD))
+        self.loaders["ModelPatchLoader"] = [p.name for p in folder.iterdir()]
+        union = "xinsir-union-sdxl-promax.safetensors"
+        self.loaders["ControlNetLoader"] = [union]
+        result = app.command("/control/models", dict(architecture="anima"))
+        self.assertCountEqual(result["models"], [pose, depth])
+        self.assertEqual(result["kinds"], {pose:"openpose", depth:"depth"})
+        self.assertEqual(comfy.control_models("sdxl"), [union])
+        self.assertEqual(comfy.control_models("moss_image"), [])
+        saved, _ = app.control_dirs()
+        saved.mkdir(parents=True)
+        key = "a"*64
+        (saved/(key+".png")).write_bytes(b"map")
+        card = dict(kind="openpose", model=pose, first=True, hires=False, strength=.7, start=5, end=80,
+                    source=key, map=key)
+        request = dict(checkpoint=file.name, prompt="lamp", w=768, h=768, mode="hires", scale=1.5,
+                       denoise=.4, controls=[card, dict(card, kind="depth", model=depth, hires=True)])
+        data = app.prepare_job("/manual/start", request)["data"]
+        payload = {**data["options"], **data["images"][0]}
+        graph, _ = comfy.build(payload, "test", None, {})
+        self.assertEqual(graph["control0"], dict(class_type="ModelPatchLoader", inputs=dict(name=pose)))
+        self.assertEqual(graph["sampleControl0"]["class_type"], "AnimaLLLiteApply")
+        self.assertEqual(graph["sampleControl0"]["inputs"], dict(model=["base",0], model_patch=["control0",0],
+                         image=["map0",0], strength=.7, start_percent=.05, end_percent=.8))
+        self.assertEqual(graph["sampleControl1"]["inputs"]["model"], ["sampleControl0",0])
+        self.assertEqual(graph["sample"]["inputs"]["model"], ["sampleControl1",0])
+        self.assertEqual(graph["sample"]["inputs"]["positive"], ["pos",0])
+        self.assertNotIn("refineControl0", graph)
+        self.assertEqual(graph["refineControl1"]["inputs"]["model"], ["base",0])
+        self.assertEqual(graph["refineControl1"]["inputs"]["model_patch"], ["control1",0])
+        self.assertEqual(graph["refine"]["inputs"]["model"], ["refineControl1",0])
+        for name in (union, depth, wrong):
+            with self.assertRaises(ValueError):
+                app.prepare_job("/manual/start", dict(request, controls=[dict(card, model=name)]))
+
+    def test_sdxl_union_still_applies_conditioning(self):
+        file = self.model("sdxl", dict(SD, **{"x.attn2.to_k.weight":[640,2048]}))
+        card = dict(kind="depth", model="xinsir-union-sdxl-promax.safetensors", first=True, hires=False,
+                    strength=.5, start=0, end=100)
+        graph, _ = comfy.build(dict(checkpoint=file.name, size="768x768", prompt="lamp", seed=1,
+                                    controls=[card]), "test", None, {})
+        self.assertEqual(graph["control0"]["class_type"], "ControlNetLoader")
+        self.assertEqual(graph["union0"]["inputs"]["type"], "depth")
+        self.assertEqual(graph["sampleControl0"]["class_type"], "ControlNetApplyAdvanced")
+        self.assertEqual(graph["sample"]["inputs"]["model"], ["base",0])
+        self.assertEqual(graph["sample"]["inputs"]["negative"], ["sampleControl0",1])
+
     def test_moss_graph_and_both_upscale_passes(self):
         file = self.model("x", MOSS)
         self.enable("moss_image")

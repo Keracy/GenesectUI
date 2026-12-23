@@ -1,5 +1,6 @@
 """Local Genesect API and per-session rendering for the desktop webview."""
 import datetime
+from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
 import html
@@ -347,7 +348,8 @@ def create_pose(data):
         with CONTROL_FILES:
             raw = control_file(source).read_bytes()
         depth = prepare_control("depth",raw)
-        cards.append(dict(common,kind="depth",map=depth["map"],ready=False,strength=.45,end=65))
+        cards.append(dict(common,kind="depth",model=data.get("depth_model", common["model"]),
+                          map=depth["map"],ready=False,strength=.45,end=65))
     with LOCK:
         return library_command("/library/save", dict(name=data["name"], cards=cards,
                                                      project_id=data.get("project_id", "")), pose=pose)
@@ -567,11 +569,11 @@ def control_reference_size(key):
     return "x".join(str(max(256, int(side / 16 + .5) * 16)) for side in (height * ratio, height))
 
 
-def control_settings(entries, *, models=None):
+def control_settings(entries, *, models=None, arch="unknown"):
     if not isinstance(entries,list) or len(entries)>8:
         raise ValueError("Можно использовать до 8 карт ControlNet.")
     if models is None:
-        models = comfy.control_models()
+        models = comfy.control_models(arch)
     result = []
     for entry in entries:
         if not isinstance(entry, dict) or not entry.get("map") or not entry.get("source"):
@@ -581,6 +583,8 @@ def control_settings(entries, *, models=None):
         kind = entry.get("kind")
         if kind not in ("openpose","depth"):
             raise ValueError("Выберите OpenPose или Depth.")
+        if arch == "anima" and comfy.control_kind(entry["model"]) != kind:
+            raise ValueError("Для карты позы выберите Anima LLLite Pose, для глубины — Depth.")
         first, hires = entry.get("first") is True, entry.get("hires") is True
         if not (first or hires):
             raise ValueError("Выберите проход для ControlNet.")
@@ -1161,6 +1165,7 @@ def prepare_scenes(d, count, preview):
     scene_maps = {}
     reference_sizes = {}
     models = None
+    arch = d.get("architecture", "unknown")
     for index, scene in enumerate(config["scenes"], 1):
         if not scene["enabled"]:
             continue
@@ -1172,8 +1177,8 @@ def prepare_scenes(d, count, preview):
                 continue
             try:
                 if models is None:
-                    models = comfy.control_models()
-                scene_maps[index, i] = control_settings([card], models=models)[0]
+                    models = comfy.control_models(arch)
+                scene_maps[index, i] = control_settings([card], models=models, arch=arch)[0]
                 if scene.get("control_fit") and card["source"] not in reference_sizes:
                     reference_sizes[card["source"]] = control_reference_size(card["source"])
             except (ValueError, RuntimeError, OSError) as exc:
@@ -1391,6 +1396,36 @@ def task_snapshot() -> TaskSnapshot:
     return dict(meta=meta, generation=generation, queue=queue_snapshot())
 
 
+def owns_live_frame(d):
+    tab = JOBS.task.get("job", {}).get("tab")
+    return (tab and tab == d.get("tab_id")
+            and JOBS.task.get("project_id", "") == d.get("project_id", ""))
+
+
+def finish_pass(d):
+    with LOCK:
+        progress = JOBS.live_request
+        key = d.get("pass_id")
+        if (not progress or not key or key != progress.get("pass_id") or not owns_live_frame(d)
+                or JOBS.task.get("cancelled") or JOBS.task.get("kind") == "video"):
+            raise ValueError("Этот этап уже завершён или недоступен.")
+        if progress.get("finishing") == key:
+            return {"ok": True}
+        progress["finishing"] = key
+    # A slow engine should never block status or cancellation. The pass ID is
+    # unique even across two samplers in the same graph.
+    try:
+        result = comfy.api("/genesect/finish", {"pass_id": key}, timeout=3)
+        if not result.get("accepted"):
+            raise ValueError("Этот этап уже завершён.")
+        return {"ok": True}
+    except Exception:
+        with LOCK:
+            if progress.get("finishing") == key:
+                progress.pop("finishing", None)
+        raise
+
+
 def task_status(d: dict | None = None) -> TaskSnapshot:
     with LOCK:
         request = JOBS.live_request
@@ -1415,11 +1450,12 @@ def task_status(d: dict | None = None) -> TaskSnapshot:
             snapshot["tab_revision"] = previous.get("revision", 0)
             snapshot["tab_clip"] = previous.get("clip")
         if step and request is JOBS.live_request:
-            owner = JOBS.task.get("job", {}).get("tab")
-            preview = data.get("preview")
-            if (preview and d and owner and owner == d.get("tab_id")
-                    and JOBS.task.get("project_id", "") == d.get("project_id", "")):
-                step["preview"] = preview[0]
+            if d and owns_live_frame(d):
+                if data.get("preview"):
+                    step["preview"] = data["preview"][0]
+                if data.get("pass_id") and not JOBS.task.get("cancelled"):
+                    step["pass_id"] = data["pass_id"]
+                    step["finishing"] = data.get("finishing") == data["pass_id"]
             snapshot["meta"]["live"] = step
         if request is JOBS.live_request and request and request.get("reconnecting"):
             snapshot["meta"]["backend"]="Восстанавливаю связь с ComfyUI · жду результат"
@@ -1486,8 +1522,17 @@ def saved_latent(source):
     return None
 
 
-def generate_frame(target: Path, i: int, item: FramePlan, opts: GenerationOptions, *,
-                   source=None, project="", original=None, frozen=None) -> tuple[Path, bytes]:
+@dataclass
+class RenderedFrame:
+    item: FramePlan
+    raw: bytes | None
+    latent: bytes | None
+    finished_steps: dict
+    decode_mode: str
+
+
+def render_frame(target: Path, i: int, item: FramePlan, opts: GenerationOptions, *,
+                 source=None, project="", frozen=None, defer=False, pending=None, previous=None) -> RenderedFrame:
     item = with_quality(item, opts.get("quality_prompt"))
     if "size" in item:
         opts = dict(opts, size=item["size"])
@@ -1503,8 +1548,10 @@ def generate_frame(target: Path, i: int, item: FramePlan, opts: GenerationOption
                             if (source is None and c["first"]) or c["hires"] and ("upscale" in opts or "hires" in opts)}
     payload.update({k: item[k] for k in ("prompt", "negative_prompt", "seed", "guidance", "loras") if k in item})
     with LOCK:
-        JOBS.task.update(project=project, prompt=describe(item), seed=item["seed"], size=opts["size"],
+        JOBS.task.update(project=project, prompt=describe(item), seed=item["seed"], size=opts["size"], frame_number=i+1,
                     series=target.name, spec=opts.get("upscale") or opts.get("hires"), loras=item.get("loras"))
+        if JOBS.task["kind"] == "generation":
+            JOBS.series["current"] = describe(item)
         if source:
             JOBS.task["source"] = frame_ref(source)
         if JOBS.task.get("cancelled"):
@@ -1512,34 +1559,56 @@ def generate_frame(target: Path, i: int, item: FramePlan, opts: GenerationOption
         progress = {"active":True, "preview_enabled":True, "cancel_event":threading.Event()}
         JOBS.live_request = progress
         JOBS.task["backend"] = "ComfyUI"
-    latent = None
     try:
-        saved = None
+        if pending is not None:
+            pending.raw, _ = comfy.render(payload, progress, saved=pending.latent, decode_only=True)
+            comfy.check_cancel(progress)
+            pending.decode_mode = progress.get("decode_info", "standard")
+            return pending
+        original = saved = None
         if "upscale" in opts:
             if frozen is not None:
                 original, saved = frozen
-            elif source is not None:
-                saved = saved_latent(source)
             elif item.get("first_pass"):
                 base = {k:v for k,v in payload.items() if k not in ("upscale","loras")}
                 base.update(item["first_pass"])
                 with LOCK:
                     JOBS.task.update(prompt=describe(base),loras=base.get("loras"),pass_number=1)
-                original,saved = comfy.render(base,progress)
+                method = opts["upscale"].get("upscaler") or "latent"
+                original,saved = comfy.render(base,progress,latent_only=method.startswith("latent"))
                 comfy.check_cancel(progress)
                 with LOCK:
                     JOBS.task.update(prompt=describe(item),loras=item.get("loras"),pass_number=2)
-            if original is None:
+            if original is None and saved is None:
                 raise ValueError("Нет исходника для Upscale.")
-        raw,latent = comfy.render(payload,progress,original=original,saved=saved)
+        if defer:
+            raw,latent = comfy.render(payload,progress,latent_only=True)
+        elif previous is not None:
+            raw,latent = comfy.render(payload,progress,previous=previous.latent)
+            previous.raw = progress.pop("previous_png", None)
+        else:
+            raw,latent = comfy.render(payload,progress,original=original,saved=saved)
         comfy.check_cancel(progress)
-        ext = "png"
         if "upscale" in opts or "hires" in opts:
             verify_upscale(raw,opts["size"])
+        return RenderedFrame(item, raw, latent, progress.get("finished_steps", {}), progress.get("decode_info", "standard"))
     finally:
         with LOCK:
+            if progress.get("prompt_id"):
+                JOBS.last_prompt_id = progress["prompt_id"]
             JOBS.live_request = None
-    path = image_directory(target.name, create=True) / f"{target.name}_{i+1:04d}_{item['seed']}.{ext}"
+
+
+def publish_frame(target, i, frame, source):
+    item, raw, latent = frame.item, frame.raw, frame.latent
+    if not raw:
+        raise RuntimeError("Нет декодированного кадра.")
+    path = image_directory(target.name, create=True) / f"{target.name}_{i+1:04d}_{item['seed']}.png"
+    if frame.finished_steps:
+        # Preserve the planned schedule for repeats and the other frames.
+        queue = series_queue(target.name)
+        queue["images"][i]["finished_steps"] = frame.finished_steps
+        save_json(series_file(target, "queue.json"), queue)
     if latent is not None:
         atomic_write(sidecar(path, ".latent"),latent)
     atomic_write(sidecar(path, ".txt"), describe(item).encode("utf-8"))
@@ -1550,6 +1619,57 @@ def generate_frame(target: Path, i: int, item: FramePlan, opts: GenerationOption
         return path, raw
     atomic_write(path, raw)
     return path, raw
+
+
+def pair_compatible(opts, a, b):
+    # Only plain SD series. Do not mix resolutions, adapters, references or passes.
+    return (opts.get("architecture") in ("sdxl", "sd15") and opts.get("checkpoint")
+            and not any(opts.get(k) for k in ("controls", "moss_edit", "hires", "upscale"))
+            and not any(row.get("controls") or row.get("first_pass") for row in (a, b))
+            and a.get("size", opts["size"]) == b.get("size", opts["size"])
+            and a.get("loras", []) == b.get("loras", []))
+
+
+def render_frames(target, plan, opts, state, stop_at, project, *, source=None, frozen=None):
+    """Keep at most one latent pending. Both samplers still run at batch size one."""
+    i = state["done"]
+    pair_size = None
+
+    def render(index, **kwargs):
+        return render_frame(target, index, plan[index], opts, project=project,
+                            source=source, frozen=frozen, **kwargs)
+
+    while i < stop_at:
+        with LOCK:
+            if state.get("stop"):
+                return
+        size = plan[i].get("size", opts["size"])
+        defer = (pair_size == size and i + 1 < stop_at and source is None
+                 and JOBS.task["kind"] in ("generation", "manual")
+                 and pair_compatible(opts, plan[i], plan[i+1]))
+        first = render(i, defer=defer)
+        second = None
+        if defer:
+            with LOCK:
+                advance = not state.get("stop") and not first.finished_steps
+            if advance:
+                try:
+                    second = render(i+1, previous=first)
+                except comfy.RenderCancelled:
+                    raise
+                except Exception:
+                    # Preserve a completed first sample if the following one failed.
+                    first = render(i, pending=first)
+                    yield i, publish_frame(target, i, first, source)
+                    raise
+            if first.raw is None:
+                first = render(i, pending=first)
+        pair_size = size if (second or first).decode_mode == "pair" else None
+        yield i, publish_frame(target, i, first, source)
+        i += 1
+        if second is not None:
+            yield i, publish_frame(target, i, second, source)
+            i += 1
 
 
 def record_result(path: Path, raw: bytes) -> None:
@@ -1569,14 +1689,8 @@ def record_result(path: Path, raw: bytes) -> None:
 
 def run(stop_at):
     try:
-        while True:
-            with LOCK:
-                i = JOBS.series["done"]
-                if JOBS.series["stop"] or i >= stop_at:
-                    break
-                item = JOBS.plan[i]
-                JOBS.series["current"] = describe(with_quality(item, JOBS.series["options"].get("quality_prompt")))
-            path, raw = generate_frame(JOBS.folder, i, item, JOBS.series["options"], project=JOBS.series.get("project_name", ""))
+        for i, (path, raw) in render_frames(JOBS.folder, JOBS.plan, JOBS.series["options"], JOBS.series,
+                                             stop_at, JOBS.series.get("project_name", "")):
             with LOCK:
                 JOBS.last_image = path
                 record_result(path, raw)
@@ -1593,7 +1707,9 @@ def run(stop_at):
             if JOBS.series.get("cancelled"):
                 del JOBS.plan[JOBS.series["done"]:]
             CONTROL_GC.set()
-            finish_task()
+            release = finish_task()
+        if release:
+            comfy.release_cache(release)
 
 
 def frame_number(value, label):
@@ -2152,6 +2268,11 @@ def recorded_settings(queue, frame):
         if upscale.get("denoise") == 0:
             upscale.pop("steps", None)
         params["upscale"] = upscale
+    finished = frame.get("finished_steps")
+    if isinstance(finished, dict):
+        for stage, settings in (("sample", params), ("refine", params.get("upscale", {}))):
+            if type(finished.get(stage)) is int and "steps" in settings:
+                settings["finished_steps"] = finished[stage]
     controls = frame.get("controls", opts.get("controls"))
     if isinstance(controls, list):
         params["controls"] = [fields(c, ("kind", "model", "strength", "start", "end", "first", "hires", "detector"))
@@ -2444,7 +2565,7 @@ def upscale_queue(d: dict) -> ImagePlan:
         opts["controls"] = controls
     adapters = lora_fields(d.get("hires_loras", source.get("hires_loras", [])))
     row = hires_frame(frame, d["file"], adapter_rules(adapters))
-    for field in ("sampler", "hires_loras", "size"):
+    for field in ("sampler", "hires_loras", "size", "finished_steps"):
         row.pop(field, None)
     return dict(options=opts, images=[row], source_series=d["series"], hires_loras=adapters,
                 upscale_source=frame_ref(path))
@@ -2605,7 +2726,7 @@ def manual_queue(d: dict) -> ImagePlan:
     if "moss_edit" in d:
         opts["moss_edit"] = moss_edit_settings(d["moss_edit"], opts["architecture"])
     if d.get("controls"):
-        opts["controls"] = control_settings(d["controls"])
+        opts["controls"] = control_settings(d["controls"], arch=opts.get("architecture", "unknown"))
     row = dict(prompt=prompt,seed=seed if seed is not None else RNG.randrange(1,2147483647))
     if neg:
         row["negative_prompt"] = neg
@@ -2675,7 +2796,7 @@ def comparison_queue(d: dict) -> ImagePlan:
     controls = common.pop("controls", [])
     if hires_only and isinstance(controls,list):
         controls = [dict(c,first=False) for c in controls if isinstance(c,dict) and c.get("hires") is True]
-    maps = control_settings(controls) if controls else []
+    maps = control_settings(controls, arch=d.get("architecture", "unknown")) if controls else []
     images, seen, length = [], {}, 0
     for i, entries in enumerate(variants, 1):
         try:
@@ -2723,11 +2844,10 @@ def run_manual(target: Path, queue: ImagePlan, project: str) -> None:
                 source_opts = series_queue(ref["series"])["options"]
                 reuse = all(source_opts.get(k) == queue["options"].get(k) for k in ("checkpoint", "architecture", "vae"))
             frozen = (original_bytes(source), saved_latent(source) if reuse else None)
-        for i, row in enumerate(queue["images"]):
-            with LOCK:
-                if JOBS.task.get("stop"):
-                    break
-            path, raw=generate_frame(target,i,row,queue["options"],project=project,source=source,frozen=frozen)
+        rows = queue["images"]
+        for i, (path, raw) in render_frames(target, rows, queue["options"], JOBS.task, len(rows), project,
+                                             source=source, frozen=frozen):
+            row = rows[i]
             with LOCK:
                 record_result(path,raw)
                 JOBS.task["done"] = i + 1
@@ -2745,7 +2865,9 @@ def run_manual(target: Path, queue: ImagePlan, project: str) -> None:
             if ref:
                 JOBS.active_sources.discard((ref["series"],ref["file"]))
             CONTROL_GC.set()
-            finish_task()
+            release = finish_task()
+        if release:
+            comfy.release_cache(release)
 
 
 RESULTS: dict[tuple[str, str], TabResult] = {}
@@ -2763,7 +2885,8 @@ def queue_snapshot() -> QueueSnapshot:
     return JOBS.snapshot()
 
 
-def finish_task():
+def finish_task() -> str | None:
+    """Advance under LOCK. Return the last prompt to release outside the lock."""
     info = JOBS.task.get("job")
     if info and info.get("tab") and (JOBS.task.get("result") or JOBS.task.get("clip")):
         key = (info["tab"], info["project_id"])
@@ -2774,6 +2897,12 @@ def finish_task():
                 RESULTS[key][field] = previous[field]
         save_tab_results(*key, RESULTS[key], finished=True)
     JOBS.finish(launch_job)
+    # A ready successor can reuse matching loader nodes, even in another tab.
+    # Paused, stopped and failed series keep their plans on disk, not on the GPU.
+    if not JOBS.running():
+        last, JOBS.last_prompt_id = JOBS.last_prompt_id, None
+        return last
+    return None
 
 
 def validate_adapters(data: ImagePlan, arch: str) -> None:
@@ -2975,8 +3104,9 @@ def interface_theme():
 
 # Only these fixed switches may be passed to a Genesect-managed ComfyUI process.
 GPU_PROFILES = {
-    "standard": ("--cache-none", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2"),
-    "reserve": ("--cache-none", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "4"),
+    "standard": ("--cache-classic", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2"),
+    "reserve": ("--cache-classic", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "4"),
+    "none": ("--cache-none", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2"),
     "cache": ("--cache-lru", "4", "--disable-async-offload", "--disable-pinned-memory", "--reserve-vram", "2"),
 }
 
@@ -3040,8 +3170,12 @@ def run_video(params, raw, template):
             JOBS.task["error"] = str(exc)[:950] or "Сбой генерации видео."
     finally:
         with LOCK:
+            if JOBS.live_request and JOBS.live_request.get("prompt_id"):
+                JOBS.last_prompt_id = JOBS.live_request["prompt_id"]
             JOBS.live_request = None
-            finish_task()
+            release = finish_task()
+        if release:
+            comfy.release_cache(release)
 
 
 def video_command(action,d):
@@ -3259,12 +3393,9 @@ def command(action, d):
     if action.startswith("/video/") and action!="/video/start":
         return video_command(action,d)
     if action=="/control/models":
-        models = comfy.control_models()
-        arch = d.get("architecture")
-        if arch in comfy.registry.PROFILES and arch != "unknown":
-            dirs = comfy.model_dirs()
-            models = [name for name in models if comfy.adapter_compatible(dirs, "controlnet", name, arch)]
-        return dict(models=models)
+        arch = d.get("architecture", "unknown")
+        models = comfy.control_models(arch if arch in comfy.registry.PROFILES else "unknown")
+        return dict(models=models, kinds={name: comfy.control_kind(name) for name in models})
     if action == "/control/pose":
         return dict(pose=map_pose(d.get("map")))
     if action in ("/start","/resume","/manual/start","/lab/start","/upscale/start"):
@@ -3366,6 +3497,8 @@ def command(action, d):
             return task_snapshot()
     if action == "/task":
         return task_status(d)
+    if action == "/task/finish-pass":
+        return finish_pass(d)
     if action == "/gallery":
         pid, trash = project_scope(d), d.get("trash") is True
         if "limit" in d:

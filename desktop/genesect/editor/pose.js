@@ -1,6 +1,6 @@
 import { $ } from './dom.js';
 export function mountPose(ui) {
-  const { token, libBusy, cnUrl, cnOptions, call, lib, renderLibrary, poseDetector } = ui;
+  const { token, libBusy, cnUrl, controlModel, call, lib, renderLibrary, poseDetector } = ui;
   // Library pose editor. Only the server renderer writes the final OpenPose map.
 
   const detector = $('poseDetector');
@@ -729,14 +729,13 @@ export function mountPose(ui) {
       return;
     }
     task(depth ? 'Создаю OpenPose и Depth…' : 'Сохраняю OpenPose…', async () => {
-      const select = document.createElement('select');
-      cnOptions(select);
       const result = await call('library/create-pose', {
         name: text,
         pose,
         source,
         depth,
-        model: select.value,
+        model: controlModel('openpose'),
+        depth_model: controlModel('depth'),
         detector: detectedWith,
         id: editingPose?.id,
         revision: editingPose?.revision,

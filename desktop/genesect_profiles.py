@@ -33,12 +33,12 @@ def defaults(side, steps, guidance, sampler="euler", scheduler="simple", **optio
                 scheduler=scheduler, **options)
 
 
-def profile(label, match, prompts, params, *, clip_type=None, latent="EmptyLatentImage",
+def profile(label, match, prompts, params, *, clip_type=None, latent="EmptyLatentImage", control=True,
             channels=4, slg=None, variants=None, compression=8, pixels=(256, 4096)):
     return dict(label=label, match=match, prompts=prompts, defaults=params,
                 variants=variants or {}, loader="UNETLoader" if clip_type else "CheckpointLoaderSimple",
                 clip_type=clip_type, latent=latent, channels=channels, compression=compression, multiple=16, slg=slg, pixels=pixels,
-                features=dict(control=not clip_type, lora="model" if clip_type else "both", upscale=True))
+                features=dict(control=control, lora="model" if clip_type else "both", upscale=True))
 
 
 def dimensions(tensors, suffix):
@@ -64,7 +64,7 @@ PROFILES = {
                                              "aesthetic": defaults(1024, 30, 4, shift=3)}),
     "moss_image": profile("MOSS-Image", paired("shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight"),
                           ["moss_image"], defaults(1024, 25, 2.5, "er_sde", shift=5),
-                          clip_type="moss_image", latent="EmptyFlux2LatentImage", channels=128, compression=16, slg="22", pixels=(512,2048),
+                          clip_type="moss_image", control=False, latent="EmptyFlux2LatentImage", channels=128, compression=16, slg="22", pixels=(512,2048),
                           variants={"base": defaults(1024, 50, 3, "euler", "sgm_uniform", shift=5),
                                     "sft": defaults(1024, 25, 2.5, "er_sde", shift=5)}),
     "sdxl": profile("SDXL", lambda t: context(t) == 2048, ["sdxl", "legacy", "pony"],
@@ -156,6 +156,10 @@ def component_signature(path, size, modified, inode):
     t = read_header(path, size)
     def shape(key):
         return t.get(key, {}).get("shape", [])
+    if (shape("lllite_conditioning1.conv1.weight")[1:2] == [3]
+            and t.get("__metadata__", {}).get("lllite.version", "2") == "2"
+            and any(k.startswith("lllite_dit_blocks_") for k in t)):
+        return "anima", "model_patches"
     if "model.layers.0.self_attn.q_norm.weight" in t and shape("model.layers.0.post_attention_layernorm.weight") == [1024]:
         return "anima", "text_encoder"
     if "model.language_model.layers.0.linear_attn.A_log" in t and shape("model.language_model.layers.0.input_layernorm.weight") == [4096]:
@@ -180,7 +184,7 @@ def compatible(path, arch, kind):
 def roots(home, shared):
     import yaml
     result = {k:[home/"models"/k] for k in ("checkpoints", "diffusion_models", "text_encoders",
-                                           "vae", "loras", "controlnet")}
+                                           "vae", "loras", "controlnet", "model_patches")}
     result["text_encoders"].append(home/"models/clip")
     result["diffusion_models"].append(home/"models/unet")
     try:

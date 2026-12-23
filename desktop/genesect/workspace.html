@@ -1305,9 +1305,10 @@
 <select id="gpuProfile" aria-describedby="gpuProfileNote">
  <option value="standard">Стандартный · резерв 2 ГБ</option>
  <option value="reserve">Больше памяти для системы · резерв 4 ГБ</option>
+ <option value="none">Без кэша · резерв 2 ГБ</option>
  <option value="cache">Кэш 4 узлов · резерв 2 ГБ · экспериментальный</option>
 </select>
-<p id="gpuProfileNote">Применится при следующем запуске ComfyUI из Genesect. Внешний сервер сохраняет свои настройки. Кэш может увеличить расход памяти.</p>
+<p id="gpuProfileNote">Стандартный профиль сохраняет модель между кадрами и освобождает память, когда очередь останавливается. Если памяти не хватает, выберите «Без кэша». Профиль применяется при следующем запуске ComfyUI из Genesect. Внешний сервер сохраняет свои настройки.</p>
 </div>
 </details>
 <h3>Приложение</h3>

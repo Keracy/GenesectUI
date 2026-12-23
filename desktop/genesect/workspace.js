@@ -462,7 +462,8 @@ export function mountWorkspace(ui) {
  </div>
  <div id="liveStatus" hidden>
   <div class="liveRow"><strong id="livePhase"></strong><span id="liveEta"></span>
-   <span id="liveStep"></span><b id="livePercent"></b></div>
+   <span id="liveStep"></span><b id="livePercent"></b>
+   <button id="finishPass" type="button" hidden>Завершить кадр</button></div>
   <progress id="liveBar" aria-label="Прогресс текущего этапа"></progress>
  </div>
  <button id="followLive" type="button" hidden>К генерации</button>
@@ -478,6 +479,23 @@ export function mountWorkspace(ui) {
     document.querySelector('main')
   );
   $('settings').before(stage);
+  let pendingPass = '';
+  $('finishPass').onclick = async () => {
+    const button = $('finishPass');
+    const pass = button.dataset.pass;
+    if (!pass || button.disabled) return;
+    pendingPass = pass;
+    button.disabled = true;
+    button.textContent = 'Завершаю…';
+    try {
+      await call('task/finish-pass', { pass_id: pass });
+    } catch (e) {
+      host.notify(e.message);
+    } finally {
+      if (pendingPass === pass) pendingPass = '';
+      poll();
+    }
+  };
   $('emptyGallery').onclick = () => openGallery();
   $('frameUpscale').onclick = () => openUpscale(frameList[frameIndex]);
   $('frameGallery').onclick = () => openGallery('all', false, frameKey(frameList[frameIndex]));
@@ -653,7 +671,7 @@ export function mountWorkspace(ui) {
     updateLiveView();
   }
   function renderLive(m, series) {
-    const current = Math.min(series.done + 1, series.total);
+    const current = Math.min(m.frame_number || series.done + 1, series.total);
     const key = [m.job?.id, m.series, current, m.pass_number].join('/');
     const step = m.live || {},
       hasSteps = step.total > 0;
@@ -666,8 +684,21 @@ export function mountWorkspace(ui) {
     }
     $('livePhase').textContent =
       m.kind === 'upscale' || hires ? 'Upscale' : m.pass_number === 1 ? 'Первый проход' : 'Генерация';
-    $('liveEta').textContent = step.eta ? '≈ ' + timeLabel(step.eta) : '';
-    $('liveStep').textContent = hasSteps ? 'Шаг ' + step.done + ' из ' + step.total : 'Подготовка…';
+    const finish = $('finishPass');
+    const first = m.spec && !hires;
+    finish.hidden = !step.pass_id;
+    finish.dataset.pass = step.pass_id || '';
+    finish.disabled = !!step.finishing || pendingPass === step.pass_id;
+    finish.textContent = finish.disabled ? 'Завершаю…' : first ? 'Перейти к Upscale' : 'Завершить кадр';
+    finish.title = first
+      ? 'Завершить первый проход на ближайшем шаге и начать Upscale'
+      : 'Сохранить кадр на ближайшем шаге и продолжить очередь';
+    $('liveEta').textContent = step.eta && !finish.disabled ? '≈ ' + timeLabel(step.eta) : '';
+    $('liveStep').textContent = hasSteps
+      ? 'Шаг ' + step.done + ' из ' + step.total
+      : step.phase === 'decode'
+        ? 'Декодирование…'
+        : 'Подготовка…';
     $('livePercent').textContent = hasSteps ? Math.round((step.done / step.total) * 100) + '%' : '';
     if (hasSteps) {
       $('liveBar').max = step.total;

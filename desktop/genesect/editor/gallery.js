@@ -917,6 +917,8 @@ export function mountGallery(ui) {
       panel.append(list);
     }
     function settings(title, s, extra = [], noLoras = false) {
+      const steps = (stage) =>
+        stage.finished_steps ? stage.finished_steps + ' из ' + stage.steps : stage.steps;
       const size = typeof s.size === 'string' ? s.size.replace('x', ' × ') : null;
       group(title, [
         ...extra,
@@ -935,7 +937,7 @@ export function mountGallery(ui) {
         ['Профиль', ui.engineCatalog?.prompts?.[s.prompt_profile] || s.prompt_profile],
         ['Сэмплер', s.sampler],
         ['Scheduler', s.scheduler],
-        ['Шаги', s.steps],
+        ['Шаги', steps(s)],
         ['CFG', s.guidance],
         ['Seed', s.seed],
         [s.upscale ? 'До Upscale' : 'Разрешение', size],
@@ -949,7 +951,7 @@ export function mountGallery(ui) {
         group('Upscale', [
           ['Метод', u.upscaler],
           ['Масштаб', u.scale != null ? '× ' + u.scale : null],
-          ['Шаги', u.steps],
+          ['Шаги', steps(u)],
           ['Denoise', u.denoise],
         ]);
       for (const c of s.controls || []) {

@@ -435,6 +435,7 @@ const {
   get cnModels() {
     return controlsUI.cnModels;
   },
+  controlModel: (kind, wanted) => controlsUI.controlModel(kind, wanted),
 });
 initLoras(globalLoras, []);
 initLoras(hiresLoras, []);
@@ -622,6 +623,7 @@ function renderModel() {
   const auto = old.prompt_auto ?? !old.prompt_profile;
   const prompt_profile = auto ? item.prompt_profile : old.prompt_profile;
   modelState = { architecture, variant, prompt_profile, prompt_auto: auto };
+  if (controlsUI.architecture !== architecture) refreshControls();
   cardDeck.modelChanged();
   const picker = $('promptProfile'),
     confidence = ['fallback', 'hint'].includes(item.confidence) ? ' · предположение' : '';
@@ -719,7 +721,6 @@ function selectModel() {
   applyModelFields(record, item.defaults);
   saveEngine();
   refreshEngine();
-  refreshControls();
 }
 document.addEventListener('change', (event) => {
   if (modelFields.includes(event.target.id) && event.target.validity.valid) rememberModel();
@@ -1387,7 +1388,9 @@ function renderTask() {
   $('taskFrame').hidden = !busy;
   text(
     'taskFrameName',
-    video ? m.frames + ' кадров · ' + m.fps + ' FPS' : 'Кадр ' + Math.min(done + 1, total) + ' из ' + total
+    video
+      ? m.frames + ' кадров · ' + m.fps + ' FPS'
+      : 'Кадр ' + Math.min(m.frame_number || done + 1, total) + ' из ' + total
   );
   const step = !!live?.total;
   text('taskStep', step ? 'Шаг ' + live.done + ' из ' + live.total : '');

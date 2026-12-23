@@ -117,6 +117,8 @@ export function mountControls(ui) {
   }
   const cnUrl = (key) => '/control/' + token + '/' + key;
   let cnModels = [],
+    cnKinds = {},
+    cnArchitecture,
     cnVersion = 0;
   const cnTargets = [null, null];
   function cnSummary(lab = false) {
@@ -130,16 +132,24 @@ export function mountControls(ui) {
         : 'Выкл.';
     cnField('Add', lab).disabled = cnCards(null, lab).length >= 8;
   }
-  function cnOptions(select, wanted) {
-    const value =
-      wanted || select.value || cnModels.find((m) => /xinsir.*union.*sdxl/i.test(m)) || cnModels[0] || '';
-    select.replaceChildren(...cnModels.map((m) => new Option(m, m)));
-    if (!cnModels.includes(value))
-      select.add(new Option(value ? 'Недоступна · ' + value : 'Нет моделей', value));
-    select.value = value;
+  function modelsFor(kind) {
+    return cnModels.filter((name) => !cnKinds[name] || cnKinds[name] === kind);
+  }
+  function controlModel(kind, wanted) {
+    const models = modelsFor(kind);
+    if (models.includes(wanted)) return wanted;
+    return models.find((m) => /xinsir.*union.*sdxl/i.test(m)) || models[0] || '';
   }
   async function refreshControls() {
     const version = ++cnVersion;
+    const engine = engineValues();
+    const arch = engine.architecture || 'unknown';
+    if (cnArchitecture !== arch) {
+      cnArchitecture = arch;
+      cnModels = [];
+      cnKinds = {};
+      for (const card of document.querySelectorAll('.cnCard')) card.refreshModel();
+    }
     const refresh = document.querySelectorAll('#cnRefresh,#labCnRefresh,.sceneRefresh');
     for (const button of refresh) button.disabled = true;
     const status = (text) => {
@@ -147,13 +157,23 @@ export function mountControls(ui) {
         node.textContent = text;
     };
     try {
-      const result = await call('control/models', engineValues());
+      const result = await call('control/models', engine);
       if (version !== cnVersion) return;
       cnModels = result.models;
-      for (const card of document.querySelectorAll('.cnCard')) cnOptions(card.querySelector('.cnModel'));
+      cnKinds = result.kinds || {};
+      for (const card of document.querySelectorAll('.cnCard')) card.refreshModel();
       for (const row of [...sceneRows(), ...$('sceneDraft').children])
         if (row.controlsMounted) syncSceneControls(row);
-      status(cnModels.length ? '' : 'В ComfyUI нет моделей ControlNet.');
+      if (arch === 'anima') {
+        const missing = ['openpose', 'depth'].filter((kind) => !controlModel(kind)).map(kindTitle);
+        status(
+          missing.length
+            ? 'Нет Anima LLLite для ' +
+                missing.join(' и ') +
+                '. Добавьте веса в ComfyUI/models/model_patches и обновите список.'
+            : 'Anima LLLite · модель подбирается по типу карты.'
+        );
+      } else status(cnModels.length || arch === 'moss_image' ? '' : 'В ComfyUI нет моделей ControlNet.');
     } catch (e) {
       if (version === cnVersion) status(e.message);
     } finally {
@@ -755,7 +775,7 @@ export function mountControls(ui) {
     token,
     libBusy,
     cnUrl,
-    cnOptions,
+    controlModel,
     call,
     lib,
     renderLibrary,
@@ -1031,7 +1051,7 @@ export function mountControls(ui) {
         ? 'Дождитесь обработки референса.'
         : !asset
           ? 'Добавьте референс или отключите пустой блок ControlNet.'
-          : !cnModels.includes(model.value)
+          : !modelsFor(kind.value).includes(model.value)
             ? 'Обновите список и выберите установленную модель ControlNet.'
             : !first.checked && !hires.checked
               ? 'Выберите проход ControlNet.'
@@ -1157,7 +1177,21 @@ export function mountControls(ui) {
     on.checked = config.enabled !== false;
     first.checked = config.first ?? true;
     hires.checked = !!config.hires;
-    cnOptions(model, config.model);
+    const choices = new Map();
+    const selectionKey = () => cnArchitecture + ':' + kind.value;
+    model.onchange = () => choices.set(selectionKey(), model.value);
+    card.refreshModel = () => {
+      const models = modelsFor(kind.value);
+      const wanted = choices.get(selectionKey()) || config.model;
+      const value = controlModel(kind.value, wanted);
+      model.replaceChildren(...models.map((name) => new Option(name, name)));
+      if (!value) {
+        const label = cnArchitecture === 'anima' ? 'Нет LLLite · ' + kindTitle(kind.value) : 'Нет моделей';
+        model.add(new Option(label, !cnModels.length ? wanted || '' : ''));
+      } else model.value = value;
+      model.disabled = !value;
+    };
+    card.refreshModel();
     const depth = kind.value === 'depth';
     for (const [key, title, initial, min, max, step] of [
       ['strength', 'Сила', depth ? 0.45 : 0.75, 0.01, 10, 0.01],
@@ -1193,6 +1227,7 @@ export function mountControls(ui) {
       q('.cnSliders').append(label);
     }
     kind.onchange = () => {
+      card.refreshModel();
       const pose = kind.value === 'openpose';
       if (processor.value !== 'ready') processor.value = pose ? poseDetector() : 'auto';
       sliders.strength.value = pose ? 0.75 : 0.45;
@@ -1291,6 +1326,10 @@ export function mountControls(ui) {
 
   return {
     addControlSet,
+    controlModel,
+    get architecture() {
+      return cnArchitecture;
+    },
     syncSceneControls,
     cnCards,
     refreshControls,

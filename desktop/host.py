@@ -148,6 +148,7 @@ def start_engine():
     with (ROOT / "logs" / "desktop-comfy.log").open("ab") as log:
         return subprocess.Popen([
             sys.executable, "-s", "ComfyUI/main.py", "--windows-standalone-build",
+            "--extra-model-paths-config", str(Path(api.__file__).with_name("genesect_nodes.yaml")),
             "--disable-auto-launch", "--listen", "127.0.0.1", "--port", str(api.comfy.PORT),
             "--offline", "--disable-metadata", *api.gpu_options()
         ], cwd=backend, stdin=subprocess.DEVNULL, stdout=log, stderr=log,

@@ -17,6 +17,10 @@ api = host.api
 comfy = api.comfy
 finish_render = threading.Event()
 MOSS = "moss_sft.safetensors"
+ANIMA = "anima-turbo.safetensors"
+ANIMA_PARTS = {kind: [Path(comfy.registry.FILES[ids[0]]["path"]).name]
+               for kind, ids in comfy.registry.PACKS["anima"].items() if kind != "checkpoint"}
+PATCHES = ["anima-lllite-depth-1.safetensors", "anima-lllite-pose-1.safetensors"]
 COMPONENTS = {kind: [Path(comfy.registry.FILES[ids[0]]["path"]).name]
               for kind, ids in comfy.registry.PACKS["moss_image"].items() if kind != "checkpoint"}
 
@@ -46,10 +50,12 @@ class FixtureHandler(host.Handler):
 def engine_info():
     model = comfy.describe_model(comfy.DEFAULT, comfy.model_dirs())
     moss = comfy.describe_model(MOSS, comfy.model_dirs())
-    return dict(checkpoints=[comfy.DEFAULT, MOSS], profiles={comfy.DEFAULT: dict(model, components={}),
+    anima = comfy.describe_model(ANIMA, comfy.model_dirs())
+    return dict(checkpoints=[comfy.DEFAULT, MOSS, ANIMA], profiles={comfy.DEFAULT: dict(model, components={}),
+                ANIMA: dict(anima, components=ANIMA_PARTS),
                 MOSS: dict(moss, components=COMPONENTS)},
                 prompts=comfy.registry.PROMPTS, device="test", port=0,
-                samplers=[comfy.DEFAULT_SAMPLER, "er_sde"], schedulers=["normal", "simple"], methods=comfy.METHODS)
+                samplers=[comfy.DEFAULT_SAMPLER, "euler", "er_sde"], schedulers=["normal", "simple"], methods=comfy.METHODS)
 
 
 def prepare_photo(method, raw):
@@ -64,11 +70,14 @@ def prepare_photo(method, raw):
 
 
 def render(payload, progress, **kwargs):
+    progress.update(pass_id="fixture-pass", step=3, total_steps=20)
     if "moss_edit" in payload:
         for ref in payload["moss_edit"]["images"]:
             assert payload["_references"][ref["source"]].startswith(b"\x89PNG")
     if not finish_render.wait(15):
         raise TimeoutError("Test did not release the renderer")
+    if progress.get("finishing") == "fixture-pass":
+        progress["finished_steps"] = {"sample": 4}
     output = io.BytesIO()
     api.Image.new("RGB", (32, 32), "purple").save(output, "PNG")
     return output.getvalue(), None
@@ -91,12 +100,18 @@ def main(root):
     comfy.PORT = 0
     comfy.info = engine_info
     comfy.render = render
+    comfy.api = lambda path, body, timeout: {"accepted": path == "/genesect/finish" and body == {"pass_id": "fixture-pass"}}
     comfy.CHECKPOINT_DIR.mkdir(parents=True)
     header = json.dumps({"shared_block_modulation.weight": {}, "layers.0.proj.ffn_up_gate.weight": {}}).encode()
     (comfy.CHECKPOINT_DIR / MOSS).write_bytes(len(header).to_bytes(8, "little") + header)
+    header = json.dumps({"blocks.0.mlp.layer1.weight": {}, "llm_adapter.blocks.0.cross_attn.q_proj.weight": {}}).encode()
+    (comfy.CHECKPOINT_DIR / ANIMA).write_bytes(len(header).to_bytes(8, "little") + header)
     comfy.choices = lambda node, field: {
-        "KSampler": [comfy.DEFAULT_SAMPLER, "er_sde"], "CLIPLoader": COMPONENTS["text_encoder"],
-        "VAELoader": COMPONENTS["vae"], "LoraLoaderModelOnly": [comfy.registry.MOSS_EDIT]
+        "KSampler": [comfy.DEFAULT_SAMPLER, "euler", "er_sde"],
+        "CLIPLoader": COMPONENTS["text_encoder"] + ANIMA_PARTS["text_encoder"],
+        "VAELoader": COMPONENTS["vae"] + ANIMA_PARTS["vae"], "LoraLoaderModelOnly": [comfy.registry.MOSS_EDIT],
+        "ModelPatchLoader": PATCHES + ["unrelated.safetensors"],
+        "ControlNetLoader": ["xinsir-union-sdxl-promax.safetensors", "xinsir-openpose-sdxl.safetensors"],
     }.get(node, [])
     comfy.moss_edit_status = lambda: "installed"
     api.prepare_control = prepare_photo

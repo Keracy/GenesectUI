@@ -25,6 +25,7 @@ class GenerationQueue:
     last_image: Path | None = None
     active_sources: set[tuple[str, str]] = field(default_factory=set)
     live_request: dict | None = None
+    last_prompt_id: str | None = None
     waiting: list[Job] = field(default_factory=list)
     task: dict = field(default_factory=dict)
     series: dict = field(

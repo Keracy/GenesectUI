@@ -31,12 +31,39 @@ try {
   const fill = (selector, text) => editor.locator(selector).fill(text);
   await ready();
   await mode(1);
+  // A tall prompt pushes the visually hidden LoRA legend below the viewport.
+  const promptGrip = editor.locator('.heightGrip[aria-controls="plainPrompt"]');
+  for (let i = 0; i < 10; i++) await promptGrip.press('Shift+ArrowDown');
+  const scroll = await editor.locator('#workspace').evaluate((panel) => {
+    panel.scrollTop = 0;
+    const legend = panel.querySelector('#plainLoras legend');
+    const belowViewport = legend.getBoundingClientRect().top > innerHeight;
+    panel.scrollTop = 120;
+    window.scrollTo(0, 120);
+    return {
+      belowViewport,
+      panel: panel.scrollTop,
+      page: window.scrollY,
+      overflow: document.scrollingElement.scrollHeight - innerHeight,
+    };
+  });
+  assert.deepEqual(scroll, { belowViewport: true, panel: 120, page: 0, overflow: 0 });
+  await promptGrip.press('Home');
+  await editor.locator('#workspace').evaluate((panel) => (panel.scrollTop = 0));
   const settings = page.locator('nav [data-action="engineOpen"]');
   await settings.click();
   const section = (id) => editor.locator('#' + id + ' > summary');
+  const dialog = editor.locator('#engineDialog');
+  const settingsBounds = () =>
+    dialog.evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { top, bottom, viewport: innerHeight };
+    });
+  const initialBounds = await settingsBounds();
   assert.ok(await editor.locator('#checkpoint').isVisible());
   await section('engineModel').press('Enter');
   assert.ok(await editor.locator('#checkpoint').isHidden());
+  assert.deepEqual(await settingsBounds(), initialBounds);
   await section('engineModel').press('ArrowDown');
   await page.keyboard.press('Space');
   await section('engineMemory').click();
@@ -53,8 +80,14 @@ try {
   await section('engineMemory').click();
   assert.match(await editor.locator('#memorySummary').textContent(), /4 ГБ/);
   await section('engineModel').click();
+  assert.deepEqual(await settingsBounds(), initialBounds);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const compactBounds = await settingsBounds();
+  assert.ok(compactBounds.top > 0 && compactBounds.bottom < compactBounds.viewport);
   await section('engineUpdateSettings').click();
   await editor.locator('#engineUpdates #upChannel').waitFor();
+  assert.deepEqual(await settingsBounds(), compactBounds);
+  assert.ok(await dialog.locator('.engineBody').evaluate((el) => el.scrollTop > 0));
   await section('engineUpdateSettings').click();
   await section('engineMobile').click();
   await editor.locator('#shareToggle').waitFor();
@@ -63,6 +96,7 @@ try {
   await editor.locator('#openaiKey').waitFor();
   await section('engineOpenai').click();
   await editor.locator('#engineClose').click();
+  await page.setViewportSize({ width: 1600, height: 950 });
   await fill('#plainPrompt', 'first draft');
   await fill('#plainBasePrompt', 'quality');
   assert.equal(await editor.locator('#plainPrompt').inputValue(), 'first draft');
@@ -154,7 +188,13 @@ try {
   assert.equal(request.prompt, 'highres, ink, purple flower');
   assert.equal(request.base_prompt, 'highres');
   assert.deepEqual(request.prompt_parts, ['ink', '', 'purple flower']);
+  const finish = editor.locator('#finishPass');
+  const finishing = page.waitForResponse(url + '/task/finish-pass');
+  await finish.click();
+  assert.ok((await finishing).ok());
+  assert.ok(await finish.isDisabled());
   await tabs.last().locator('button').first().click();
+  assert.ok(await editor.locator('#finishPass').isHidden());
   assert.equal(await editor.locator('#plainPrompt').inputValue(), 'second draft, ink');
   const inactiveRequests = [];
   const monitor = (req) => {
@@ -282,7 +322,60 @@ try {
     await editor.locator('#checkpoint').selectOption(value);
     await editor.locator('#engineClose').click();
   };
+  const originalModel = await editor.locator('#checkpoint').inputValue();
+  const panel = editor.locator('#plainControl');
+  if (await panel.evaluate((el) => el.classList.contains('folded')))
+    await panel.locator('.blockToggle').click();
+  const cn = panel.locator('.cnCard').first();
+  if (!(await cn.evaluate((el) => el.open))) await cn.locator('summary').first().click();
+  const model = cn.locator('.cnModel');
+  const kind = cn.locator('.cnKind');
+  await model.selectOption('xinsir-openpose-sdxl.safetensors');
+  await selectModel('anima-turbo.safetensors');
+  await editor.locator('#cnStatus').filter({ hasText: 'Anima LLLite' }).waitFor();
+  assert.ok(await editor.locator('#cnEnabled').isEnabled());
+  assert.ok(await editor.locator('#labCnEnabled').isEnabled());
+  assert.equal(await model.inputValue(), 'anima-lllite-pose-1.safetensors');
+  assert.equal(await model.locator('option').count(), 1);
+  await kind.selectOption('depth');
+  assert.equal(await model.inputValue(), 'anima-lllite-depth-1.safetensors');
+  await editor.locator('#cnAuto').uncheck();
+  await cn.locator('.cnProcessor').selectOption('ready');
+  await cn.locator('.cnFile').setInputFiles({
+    name: 'depth.png',
+    mimeType: 'image/png',
+    buffer: await cn.locator('summary').first().screenshot(),
+  });
+  await cn.locator('.cnNote').filter({ hasText: 'Карта загружена' }).waitFor();
+  const animaRequest = page.waitForResponse(url + '/manual/start');
+  await editor.locator('#enqueue').click();
+  const animaResult = await animaRequest;
+  assert.ok(animaResult.ok(), await animaResult.text());
+  const anima = animaResult.request().postDataJSON();
+  assert.equal(anima.architecture, 'anima');
+  assert.equal(anima.controls[0].model, 'anima-lllite-depth-1.safetensors');
+  assert.equal(anima.controls[0].kind, 'depth');
+  await editor.locator('#cnEnabled').uncheck();
+  await cn.locator('.cnClear').click();
+  const poseFile = 'anima-lllite-pose-1.safetensors';
+  await page.route(url + '/control/models', (route) =>
+    route.fulfill({ json: { models: [poseFile], kinds: { [poseFile]: 'openpose' } } })
+  );
+  await editor.locator('#cnRefresh').click();
+  await editor.locator('#cnStatus').filter({ hasText: 'Нет Anima LLLite для Depth' }).waitFor();
+  assert.ok(await model.isDisabled());
+  assert.equal(await model.inputValue(), '');
+  await kind.selectOption('openpose');
+  assert.equal(await model.inputValue(), poseFile);
+  await kind.selectOption('depth');
+  await page.unroute(url + '/control/models');
+  await selectModel(originalModel);
+  await model.locator('option[value="xinsir-union-sdxl-promax.safetensors"]').waitFor({ state: 'attached' });
+  assert.equal(await model.inputValue(), 'xinsir-union-sdxl-promax.safetensors');
+  await kind.selectOption('openpose');
+  assert.equal(await model.inputValue(), 'xinsir-openpose-sdxl.safetensors');
   await selectModel('moss_sft.safetensors');
+  assert.ok(await editor.locator('#cnEnabled').isDisabled());
   await settings.click();
   await section('engineSampling').click();
   await editor.locator('#modelShift').waitFor();

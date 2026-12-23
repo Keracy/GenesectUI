@@ -44,6 +44,7 @@ def application():
         if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
             raise ValueError('Ресурс изменён после сборки: ' + name)
         if (path in ('desktop/dist/ReleaseSignature.exe', 'desktop/dist/update.json', 'desktop/dist/genesect/styles.json', 'desktop/dist/catalog.json')
+                or path == 'desktop/dist/genesect_nodes.yaml'
                 or re.fullmatch(r'desktop/dist/genesect/styles/[a-z0-9-]+\.webp', path)
                 or path.startswith('desktop/dist/genesect_') and path.endswith('.py')
                 or path.startswith('desktop/dist/genesect/') and path.endswith(('.html','.js','.css','.svg'))):
@@ -89,8 +90,9 @@ def payload():
         z.writestr('app/Backend/ComfyUI/extra_model_paths.yaml', 'genesect:\n  base_path: ../../AI_Models\n  checkpoints: checkpoints\n  diffusion_models: checkpoints\n  text_encoders: text_encoders\n  vae: vae\n  upscale_models: upscalers\n  loras: LoRA\n')
         z.writestr('app/ComfyUI-Backend.cmd', '@echo off\r\ncd /d "%~dp0Backend" || exit /b 1\r\n'
                    'python_embeded\\python.exe -s ComfyUI\\main.py --windows-standalone-build '
+                   '--extra-model-paths-config ..\\desktop\\dist\\genesect_nodes.yaml '
                    '--disable-auto-launch --listen 127.0.0.1 --port 8188 --offline --disable-metadata '
-                   '--cache-none --disable-async-offload --disable-pinned-memory --reserve-vram 2\r\npause\r\n')
+                   '--cache-classic --disable-async-offload --disable-pinned-memory --reserve-vram 2\r\npause\r\n')
         print(len(z.filelist), 'runtime files, uncompressed', sum(f.file_size for f in z.filelist), flush=True)
 
 

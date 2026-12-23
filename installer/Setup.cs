@@ -345,7 +345,7 @@ class Setup : Form {
             modelNotes.Text="Для ассистента достаточно одной модели. При нехватке видеопамяти выберите меньшую. Если отметите несколько, их можно переключать в Genesect.";
         }else if(key=="control"){
             modelHint.Text="Управление генерацией по картам позы и глубины";
-            modelNotes.Text="Для WAI и NoobAI достаточно Union или двух отдельных ControlNet. Чтобы построить карты по изображению, выберите модели в разделе «Разметка».";
+            modelNotes.Text="Для Anima выберите LLLite, для WAI и NoobAI — Union или две отдельные модели. Для построения карт по фото выберите модели в разделе «Разметка».";
         }else if(key=="reference"){
             modelHint.Text="Разметка референсов для ControlNet";
             modelNotes.Text="Для позы выберите DWPose или SDPose, для глубины — Small или Base. Если обе версии глубины уже установлены, используется Base.";
