@@ -47,7 +47,7 @@
 <textarea id="vidPrompt" rows="5" required maxlength="16000" placeholder="Опишите сцену, движение объекта и камеры на английском. Например, The camera slowly moves closer as the fox turns its head."></textarea>
 <p>Для случайного выбора на каждом запуске используйте <code>{slow zoom|static shot}</code>.</p>
 <div id="vidNegativePanel" hidden>
-<div class="between vidTitle"><label for="vidNegative">Негативный промпт</label>
+<div class="between vidTitle"><div class="hintField"><label data-hint="negative" for="vidNegative">Негативный промпт</label></div>
 <div class="row"><button type="button" class="link" id="vidNegativeDefault">Шаблон Wan</button>
 <button type="button" class="link" id="vidNegativeClear">Очистить</button></div></div>
 <textarea id="vidNegative" rows="4" maxlength="16000" spellcheck="false" disabled aria-describedby="vidNegativeHint" placeholder="Например, oversaturated colors, flicker, distorted face">WAN5_NEGATIVE_HERE</textarea>
@@ -55,7 +55,7 @@
 </div>
 </section>
 <section id="vidLoras">
-<h2>LoRA для видео <small id="vidLoraCount"></small></h2>
+<h2><span data-hint="lora">LoRA для видео</span> <small id="vidLoraCount"></small></h2>
 <div class="loraTools">
 <select id="vidLoraFile" aria-label="Доступные LoRA для видео" disabled><option value="">Загрузка…</option></select>
 <button type="button" class="loraRefresh" id="vidLoraRefresh" aria-label="Обновить список LoRA для видео" title="Обновить список LoRA для видео"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
@@ -86,7 +86,7 @@
 <div id="randomPanel" role="tabpanel" aria-labelledby="randomTab">
 <section class="editor" id="mainEdit">
 <div class="editorHead">
-<h1><label for="template" style="font:inherit"><svg class="glyph g-prompt" aria-hidden="true" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Базовый промпт</label></h1>
+<h1><label data-hint="base" for="template" style="font:inherit"><svg class="glyph g-prompt" aria-hidden="true" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Базовый промпт</label></h1>
 <div class="tools"></div></div>
 <textarea id="template" name="template" spellcheck="false" maxlength="16000" aria-describedby="templateHint syntax" placeholder="Общий промпт для всех кадров рандомайзера"></textarea>
 <div class="meta"><span id="templateHint">Для всех сцен · из каждой группы {… | …} выбирается один вариант</span><span class="stats" id="templateStats"></span></div>
@@ -98,7 +98,7 @@
 </section>
 <section class="editor" id="negativeEdit">
 <div class="editorHead">
-<h2><label for="negative" style="font:inherit"><svg class="glyph g-minus" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12h8"/></svg>Общий негативный промпт</label></h2>
+<h2><label data-hint="negative" for="negative" style="font:inherit"><svg class="glyph g-minus" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12h8"/></svg>Общий негативный промпт</label></h2>
 <div class="tools"></div></div>
 <textarea id="negative" name="negative" spellcheck="false" aria-describedby="negativeHint negError" placeholder="Например, blurry, watermark, extra fingers"></textarea>
 <div class="meta"><span id="negativeHint">Можно оставить пустым. Учитывается, если модель поддерживает негативный промпт.</span><span class="stats" id="negativeStats"></span></div><p id="negError" role="status"></p>
@@ -114,8 +114,8 @@
  </div>
  <button id="plainReset" type="button" data-glyph="erase" title="Очистить промпты, LoRA первого прохода, референсы и ControlNet. Базовый промпт и параметры справа сохранятся." aria-label="Очистить форму"><span>Очистить</span></button>
 </div>
-<div id="plainRef" class="gap" hidden><img id="plainThumb" alt="Исходный кадр"><div><b id="plainSource"></b><p id="plainWarning" role="status"></p></div></div>
-<label for="plainBasePrompt" class="gap">Базовый промпт</label>
+<div id="plainRef" class="gap" hidden><button type="button" id="plainZoom" aria-label="Увеличить исходный кадр"><img id="plainThumb" alt="Исходный кадр"></button><div><b id="plainSource"></b><p id="plainReferenceInfo" hidden></p><p id="plainWarning" role="status"></p></div></div>
+<label data-hint="base" for="plainBasePrompt" class="gap">Базовый промпт</label>
 <textarea id="plainBasePrompt" class="plainPart" rows="2" maxlength="16000" spellcheck="false" placeholder="Например, masterpiece, best quality, highres"></textarea>
 <label for="plainBase" class="gap">Стиль</label>
 <textarea id="plainBase" class="plainPart" rows="2" maxlength="16000" spellcheck="false" placeholder="Техника, палитра, линии, фактура или художник"></textarea>
@@ -127,24 +127,41 @@
 <textarea id="plainEnvironment" class="plainPart" rows="3" maxlength="16000" spellcheck="false" placeholder="Введите теги окружения или сгенерируйте их"></textarea>
 <label for="plainPrompt" class="gap">Итоговый промпт</label>
 <textarea id="plainPrompt" name="prompt" maxlength="16000" spellcheck="false" placeholder="Собирается из базового промпта, стиля, персонажа, сцены и окружения"></textarea>
-<label for="plainNeg" class="gap">Негативный промпт</label>
+<label data-hint="negative" for="plainNeg" class="gap">Негативный промпт</label>
 <textarea id="plainNeg" name="negative" maxlength="16000" spellcheck="false" placeholder="Например, blurry, watermark, extra fingers"></textarea>
 <fieldset id="plainLoras"><legend class="srOnly">LoRA первого прохода</legend>
-<details class="loraPanel"><summary>LoRA<span></span></summary>
+<details class="loraPanel"><summary><span data-hint="lora">LoRA</span><span></span></summary>
 </details></fieldset>
 </section>
 <section id="plainReferences" class="folded" hidden>
-<div class="between"><h2>Референсы <small id="refSummary"></small></h2>
+<div class="between"><h2><span id="refTitle">Референсы</span> <small id="refSummary"></small></h2>
 <label class="checkLine">Применять<input type="checkbox" id="refEnabled"></label></div>
-<div class="between"><strong>MOSS-Image Edit</strong><span id="refStatus" role="status"></span>
+<label id="mossRefModeRow">Режим
+ <select id="mossRefMode">
+  <option value="edit">Правка и референсы · MOSS Edit</option>
+  <option value="face">Референс лица · Ref Fast V2</option>
+ </select>
+</label>
+<label id="refAdapterRow" hidden>Адаптер лица
+ <select id="refAdapter">
+  <option value="identity_v2">Identity Edit V2 · R64</option>
+  <option value="reid">Krea 2 ReID</option>
+ </select>
+</label>
+<div class="between"><strong id="refModel">MOSS-Image Edit</strong><span id="refStatus" role="status"></span>
 <button id="refDownload" type="button" class="link" hidden>Скачать LoRA · 297 МБ</button></div>
-<label class="refWeight">Вес Edit LoRA<input id="refWeight" type="range" min="0.05" max="2" step="0.05" value="1"><output id="refValue" for="refWeight">1.00</output></label>
-<p>Для правки выберите «Исходное фото». Для новой сцены укажите, что взять с каждого фото.</p>
+<label class="refWeight"><span id="refWeightLabel">Вес Edit LoRA</span><input id="refWeight" type="range" min="0.05" max="2" step="0.05" value="1"><output id="refValue" for="refWeight">1.00</output></label>
+<label class="refWeight" id="refBoostRow" hidden>Сходство<input id="refBoost" type="range" min="0.5" max="6" step="0.1" value="2"><output id="refBoostValue" for="refBoost">2.0</output></label>
+<p id="refHelp">Для правки выберите «Исходное фото». Для новой сцены укажите, что взять с каждого фото.</p>
 <div id="refList"></div>
-<button id="refAdd" type="button">+ Добавить референс</button>
+<div class="refTools">
+ <button id="refAdd" type="button">+ Добавить референс</button>
+ <button id="refLibrary" type="button" aria-haspopup="dialog" aria-controls="libraryPanel">Из библиотеки</button>
+</div>
 <input id="refFile" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" multiple hidden>
 <p id="refHint">До 4 фото. Перетащите их сюда или вставьте из буфера обмена.</p>
-<p>Рекомендуется MOSS-Image SFT, 30 шагов, Guidance 4, Euler и Normal.</p>
+<p id="refSettings">Рекомендуется MOSS-Image SFT, 30 шагов, Guidance 4, Euler и Normal.</p>
+<p id="refLicense" hidden>Для коммерческого использования Identity Edit V2 нужна лицензия автора.</p>
 <p id="refError" role="alert"></p>
 <template id="refTemplate">
  <div class="refItem">
@@ -164,7 +181,7 @@
 </template>
 </section>
 <section id="plainControl" class="folded">
-<div class="between"><h2>ControlNet <small id="cnSummary"></small></h2>
+<div class="between"><h2><span data-hint="control">ControlNet</span> <small id="cnSummary"></small></h2>
 <label class="checkLine"><input type="checkbox" id="cnEnabled">Применять</label></div>
 <div class="between">
 <label class="checkLine"><input type="checkbox" id="cnAuto" checked>Подбирать размер по первому референсу</label>
@@ -213,10 +230,10 @@
 <label for="plainW">Ширина<input id="plainW" name="w" type="number" value="1216" min="1" step="1" required aria-describedby="plainDims"></label>
 <label for="plainH">Высота<input id="plainH" name="h" type="number" value="1024" min="1" step="1" required aria-describedby="plainDims"></label>
 <label for="plainSteps">Шаги<input id="plainSteps" name="steps" type="number" value="28" min="1" max="100" placeholder="Авто"></label>
-<label for="plainGuidance">Guidance<input id="plainGuidance" name="guidance" type="number" value="5" min="0" max="20" step="any" placeholder="Авто"></label>
+<div class="hintField"><label for="plainGuidance" data-hint="guidance">Guidance</label><input id="plainGuidance" name="guidance" type="number" value="5" min="0" max="20" step="any" placeholder="Авто"></div>
 </div>
 <p id="plainDims" role="status"></p>
-<label class="gap" for="plainSeed">Seed<input id="plainSeed" name="seed" type="number" step="1" min="0" max="4294967295" placeholder="Случайный"></label>
+<div class="hintField gap"><label for="plainSeed" data-hint="seriesSeed">Seed</label><input id="plainSeed" name="seed" type="number" step="1" min="0" max="4294967295" placeholder="Случайный"></div>
 <div id="plainModeBox"><h3>Обработка кадра</h3>
 <label for="plainMode">Обработка и результат</label>
 <select id="plainMode" name="mode">
@@ -235,7 +252,7 @@
 <label class="checkLine"><input id="plainReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
 <p>Первый проход создаётся заново по seed. Затем кадр увеличивается с дополнительными LoRA. Исходный файл останется без изменений.</p>
 <fieldset id="plainHiresLoras" class="hiresAdapters"><legend class="srOnly">LoRA отдельного Upscale</legend>
-<details class="loraPanel"><summary>LoRA для Upscale<span></span></summary></details></fieldset>
+<details class="loraPanel"><summary><span data-hint="lora">LoRA для Upscale</span><span></span></summary></details></fieldset>
 <details id="overrideBox"><summary>Отдельный промпт Upscale</summary>
 <label for="plainOverride">Полностью заменяет промпт Upscale, включая слова активации</label>
 <textarea name="refine_prompt" id="plainOverride" placeholder="Как в первом проходе плюс слова активации Upscale" maxlength="16000"></textarea>
@@ -254,16 +271,16 @@
 <div id="labRef" hidden><img id="labThumb" alt="Исходный кадр"><span id="labSource"></span></div>
 <label for="labPrompt" class="gap"><span id="labPromptTitle">Общий промпт</span></label>
 <textarea id="labPrompt" name="prompt" required maxlength="16000" spellcheck="false"></textarea>
-<label for="labNeg" class="gap">Негативный промпт</label>
+<label data-hint="negative" for="labNeg" class="gap">Негативный промпт</label>
 <textarea id="labNeg" name="negative" maxlength="16000" spellcheck="false" placeholder="Например, blurry, watermark, extra fingers"></textarea>
 <div class="row gap">
-<label for="labSeed">Общий Seed<input id="labSeed" name="seed" type="number" step="1" min="0" max="4294967295" placeholder="Один случайный на весь тест"></label>
+<div class="hintField"><label for="labSeed" data-hint="labSeed">Общий Seed</label><input id="labSeed" name="seed" type="number" step="1" min="0" max="4294967295" placeholder="Один случайный на весь тест"></div>
 <button type="button" id="labRoll">Новый Seed</button>
 </div>
 <p id="labNotice" role="status"></p>
 </section>
 <section id="labOptions">
-<div class="between"><h2><span id="labVariantsTitle">Варианты LoRA</span></h2><button type="button" id="labAdd">+ Вариант</button></div>
+<div class="between"><h2><span id="labVariantsTitle" data-hint="lora">Варианты LoRA</span></h2><button type="button" id="labAdd">+ Вариант</button></div>
 <label class="labCheck"><input id="labReference" type="checkbox" checked><span id="labReferenceText">Добавить контрольный кадр без LoRA первого прохода</span></label>
 <p>Укажите несколько весов через пробел, например <code>0.4 0.7 1</code>. Остальные LoRA в этом варианте сохранят свой вес.</p>
 <div id="labRows"></div>
@@ -274,7 +291,7 @@
 <div class="labGrid" id="labGrid"></div>
 </section>
 <section id="labControl" class="folded">
-<div class="between"><h2>ControlNet <small id="labCnSummary"></small></h2>
+<div class="between"><h2><span data-hint="control">ControlNet</span> <small id="labCnSummary"></small></h2>
 <label class="checkLine"><input type="checkbox" id="labCnEnabled">Применять</label></div>
 <div class="between">
 <label class="checkLine"><input type="checkbox" id="labCnAuto" checked>Подбирать размер по первому референсу</label>
@@ -295,7 +312,7 @@
 <label for="labW">Ширина<input id="labW" name="w" type="number" value="1024" min="1" step="1" required aria-describedby="labDims"></label>
 <label for="labH">Высота<input id="labH" name="h" type="number" value="1024" min="1" step="1" required aria-describedby="labDims"></label>
 <label for="labSteps">Шаги<input id="labSteps" name="steps" type="number" min="1" max="100" placeholder="Авто"></label>
-<label for="labGuidance">Guidance<input id="labGuidance" name="guidance" type="number" min="0" max="20" step="any" placeholder="Авто"></label>
+<div class="hintField"><label for="labGuidance" data-hint="guidance">Guidance</label><input id="labGuidance" name="guidance" type="number" min="0" max="20" step="any" placeholder="Авто"></div>
 </div>
 <p id="labDims" role="status"></p>
 <div id="labModeBox"><h3>Обработка кадра</h3>
@@ -316,7 +333,7 @@
 <p>Эти настройки Upscale применяются ко всем вариантам, включая контрольный кадр.</p>
 <label class="checkLine"><input id="labReplace" type="checkbox">Не наследовать LoRA первого прохода</label>
 <fieldset id="labHiresLoras" class="hiresAdapters"><legend class="srOnly">Общие LoRA для Upscale</legend>
-<details class="loraPanel"><summary>LoRA для Upscale<span></span></summary></details></fieldset>
+<details class="loraPanel"><summary><span data-hint="lora">LoRA для Upscale</span><span></span></summary></details></fieldset>
 <details id="labOverrideBox"><summary>Отдельный промпт Upscale</summary>
 <label for="labOverride">Полностью заменяет промпт Upscale, включая слова активации</label>
 <textarea name="refine_prompt" id="labOverride" placeholder="Как в первом проходе плюс слова активации Upscale" maxlength="16000"></textarea>
@@ -337,7 +354,7 @@
 <p id="vidReady" role="status"></p>
 <div class="vidPair">
 <label>Разрешение<select id="vidSize"><option value="768x512">768 × 512</option><option value="512x768">512 × 768</option><option value="768x448">768 × 448</option><option value="448x768">448 × 768</option><option value="512x512">512 × 512</option><option value="640x384">640 × 384</option><option value="384x640">384 × 640</option><option value="960x544">960 × 544</option><option value="544x960">544 × 960</option><option value="1280x704">1280 × 704</option><option value="704x1280">704 × 1280</option></select></label>
-<label>Seed<input id="vidSeed" type="number" form="videoForm" placeholder="Случайный" min="0" max="4294967295" step="1"></label>
+<div class="hintField"><label for="vidSeed" data-hint="seed">Seed</label><input id="vidSeed" type="number" form="videoForm" placeholder="Случайный" min="0" max="4294967295" step="1"></div>
 <label>Кадры<input id="vidFrames" type="number" form="videoForm" required min="9" max="161" step="8" value="97"></label>
 <label>FPS<input id="vidFps" type="number" form="videoForm" required min="8" max="60" step="1" value="24"></label>
 </div>
@@ -428,10 +445,10 @@
 <label for="h">Высота<input type="number" id="h" value="1024" min="1" step="1" required aria-describedby="batchDims"></label>
 </div>
 <label for="steps">Шаги<input id="steps" type="number" value="28" min="1" max="100" placeholder="Авто"></label>
-<label for="guidance">Guidance<input id="guidance" type="number" value="5" min="0" max="20" step="any" placeholder="Авто"></label>
+<div class="hintField"><label for="guidance" data-hint="guidance">Guidance</label><input id="guidance" type="number" value="5" min="0" max="20" step="any" placeholder="Авто"></div>
 </div>
 <p id="batchDims" role="status"></p>
-<label class="gap" for="seed">Seed<input id="seed" type="number" step="1" min="0" max="4294967295" placeholder="Случайный"></label>
+<div class="hintField gap"><label for="seed" data-hint="seriesSeed">Seed</label><input id="seed" type="number" step="1" min="0" max="4294967295" placeholder="Случайный"></div>
 <fieldset id="formatOptions">
 <legend class="srOnly">Форматы кадров</legend>
 <label><input id="randomSize" type="checkbox" aria-controls="formatList">Случайное разрешение<span id="ratioPreview" aria-hidden="true"><i></i><span></span></span></label>
@@ -463,7 +480,7 @@
 </div>
 </fieldset>
 </div>
-<div id="globalLoraBlock" class="folded"><h3><span class="loraTitle">Общие LoRA</span><span class="loraSummary"></span></h3>
+<div id="globalLoraBlock" class="folded"><h3><span class="loraTitle" data-hint="lora">Общие LoRA</span><span class="loraSummary"></span></h3>
 <fieldset id="globalLoras">
 <legend class="srOnly">Общие LoRA</legend>
 <div class="loraPanel">
@@ -473,7 +490,7 @@
 <p id="globalLoraError" class="problem" role="status"></p>
 </fieldset>
 </div>
-<div id="hiresLoraBlock" class="folded"><h3><span class="loraTitle">LoRA для Upscale</span><span class="loraSummary"></span></h3>
+<div id="hiresLoraBlock" class="folded"><h3><span class="loraTitle" data-hint="lora">LoRA для Upscale</span><span class="loraSummary"></span></h3>
 <fieldset id="hiresLoras" class="hiresAdapters">
 <legend class="srOnly">LoRA для Upscale</legend>
 <div class="loraPanel">
@@ -495,10 +512,12 @@
    <button type="button" role="tab" id="sceneTab" aria-selected="false" aria-controls="scenePanel" tabindex="-1">Сцены <span id="sceneTotal">0</span></button>
    <button type="button" role="tab" id="environmentTab" aria-selected="false" aria-controls="environmentEdit" tabindex="-1">Окружения <span id="environmentTotal">0</span></button>
   </div>
-  <button type="button" id="dockSelect" aria-expanded="false" aria-controls="dockBatch">Выбрать</button>
+  <div id="dockActions">
+   <button type="button" id="dockPickAll" disabled>Выбрать всё</button>
+   <button type="button" id="dockAddAll" title="Добавить все карточки в рандомайзер" disabled>Добавить всё</button>
+  </div>
   <div id="dockBatch" hidden>
-   <span id="dockPicked" role="status"></span>
-   <button type="button" id="dockPickAll">Выбрать все</button>
+   <button type="button" id="dockClear" title="Снять выбор (Esc)"><span id="dockPicked" role="status"></span> <span aria-hidden="true">×</span></button>
    <button type="button" id="dockAddRandom" hidden>В рандомайзер</button>
    <button type="button" id="dockDelete" class="danger" disabled>Удалить</button>
    <button type="button" id="dockDeleteProject" class="danger" hidden>Удалить из проекта</button>
@@ -589,17 +608,17 @@
 <div class="sceneHead">
 <div class="roleTools" role="group"><span class="hint">Вставить роль</span>
 <button type="button">{char1}</button><button type="button">{char2}</button><button type="button">{char3}</button></div>
-<label class="sceneLevel">Guidance<input class="sceneGuidance" type="text" inputmode="decimal" autocomplete="off" aria-describedby="guidanceHint" placeholder="Общее"></label>
+<div class="sceneLevel"><label data-hint="sceneGuidance">Guidance</label><input class="sceneGuidance" type="text" inputmode="decimal" autocomplete="off" aria-describedby="guidanceHint" placeholder="Общее"></div>
 </div>
 <div class="improveLine"><label class="scenePromptLabel">Промпт сцены</label><button type="button" class="improvePrompt" aria-haspopup="dialog" data-improve="scene">Улучшить</button></div>
 <textarea class="positive" spellcheck="false" aria-describedby="roleHint" placeholder="Действие, место, композиция, например walking, {rain | snow}, city street"></textarea>
-<details><summary>Негативный промпт сцены<button type="button" class="improvePrompt" aria-haspopup="dialog" data-negative="scene">Сгенерировать</button></summary>
+<details><summary><span data-hint="negative">Негативный промпт сцены</span><button type="button" class="improvePrompt" aria-haspopup="dialog" data-negative="scene">Сгенерировать</button></summary>
 <textarea class="exclude" spellcheck="false" placeholder="Дополнит общий негативный промпт. Например, extra people, motion blur"></textarea></details>
-<details class="loraPanel"><summary>LoRA сцены<span></span></summary>
+<details class="loraPanel"><summary><span data-hint="lora">LoRA сцены</span><span></span></summary>
 <span class="loraInheritance hint"></span>
 </details>
 <div class="sceneControl">
-<div class="between"><b>Наборы ControlNet <span class="setCount"></span></b>
+<div class="between"><b><span data-hint="control">Наборы ControlNet</span> <span class="setCount"></span></b>
 <div class="libTools"><button type="button" class="fromLibrary">Из библиотеки</button>
 <button type="button" class="addControlSet">+ Добавить набор</button></div></div>
 <p class="hint">Для каждого кадра выбирается один случайный набор. Можно заполнить обе карты или только одну.</p>
@@ -831,8 +850,10 @@
 </dialog>
 <dialog id="taggerPage" aria-labelledby="taggerTitle">
  <div class="tagHeading">
-  <h2 id="taggerTitle">Теггер</h2>
-  <span id="tagModels">Локальное распознавание</span>
+  <div class="tagCaption">
+   <h2 id="taggerTitle">Теггер</h2>
+   <span id="tagModels">Локальное распознавание</span>
+  </div>
   <button type="button" id="tagClose" aria-label="Закрыть теггер">×</button>
  </div>
  <div class="tagLayout">
@@ -849,6 +870,7 @@
    <div class="tagActions">
     <button type="button" id="tagChoose">Выбрать файл</button>
     <button type="button" id="tagGallery">Из галереи</button>
+    <button type="button" id="tagClear" aria-label="Убрать изображение из теггера" title="Убрать изображение и очистить теги" hidden>Убрать</button>
     <span id="tagDimensions"></span>
    </div>
   </div>
@@ -886,7 +908,7 @@
    <div class="tagPrompts">
     <label for="tagPositive">Промпт</label>
     <textarea id="tagPositive" required maxlength="16000" spellcheck="false" placeholder="Выберите теги или введите промпт"></textarea>
-    <label for="tagNegative">Негативный промпт</label>
+    <label data-hint="negative" for="tagNegative">Негативный промпт</label>
     <textarea id="tagNegative" maxlength="16000" spellcheck="false" placeholder="Например, blurry, watermark, extra fingers"></textarea>
     <label class="tagSize"><input type="checkbox" id="tagUseSize"> Размер по изображению <span id="tagSizeLabel"></span></label>
    </div>
@@ -951,6 +973,7 @@
    <button type="button" data-kind="artists" aria-pressed="false">Стили</button>
    <button type="button" data-kind="scenes" aria-pressed="false">Сцены</button>
    <button type="button" data-kind="environments" aria-pressed="false">Окружения</button>
+   <button type="button" data-kind="references" aria-pressed="false">Референсы</button>
    <button type="button" data-kind="poses" aria-pressed="false">ControlNet</button>
   </div>
   <button type="button" id="closeLibrary" aria-label="Закрыть библиотеку" title="Закрыть (Esc)"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
@@ -979,6 +1002,11 @@
      <g id="cover-environments">
       <circle cx="49" cy="17" r="9"/>
       <path d="M3 53L25 16L42 44M15 33L23 30L28 34L32 28M34 53L51 33L68 53M7 53H65M19 60H55M29 67H42M5 19H13M10 12H19"/>
+     </g>
+     <g id="cover-references">
+      <rect x="6" y="12" width="60" height="48" rx="6"/>
+      <circle cx="23" cy="27" r="6"/>
+      <path d="M6 51L22 40L33 48L49 30L66 48M44 60L33 48"/>
      </g>
      <g id="cover-poses">
       <circle cx="37" cy="9" r="6"/>
@@ -1020,6 +1048,53 @@
   <button type="button" id="pickCancel">Отмена</button>
   <button type="button" id="pickAdd" class="primary" disabled>В рандомайзер</button>
  </div>
+</dialog>
+<dialog id="referenceDialog" aria-labelledby="referenceHeading">
+ <form id="referenceForm" aria-labelledby="referenceHeading">
+  <div class="referenceHeader">
+   <h1 id="referenceHeading">Новый референс</h1>
+   <p id="referenceProgress" role="status"></p>
+   <button type="button" id="referenceClose" aria-label="Закрыть референс">×</button>
+  </div>
+  <div class="referenceBody">
+   <div id="referenceMedia">
+    <input id="referenceFile" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" aria-label="Изображения для референсов" multiple hidden>
+    <button type="button" id="referencePick">
+     <svg aria-hidden="true" viewBox="0 0 72 72"><use href="#cover-references"/></svg>
+     <strong>Выбрать изображения</strong>
+     <span>Перетащите один или несколько файлов сюда или вставьте из буфера обмена</span>
+     <small>PNG, JPEG, WebP, BMP · до 32 МБ каждый</small>
+     <small>Копия до 2048 пикселей по длинной стороне</small>
+    </button>
+    <button type="button" id="referenceZoom" aria-label="Увеличить референс" hidden>
+     <img id="referenceImage" alt="Референс">
+    </button>
+    <div id="referenceImageActions" hidden>
+     <button type="button" id="referenceCopy" aria-live="polite">Скопировать картинку</button>
+     <button type="button" id="referenceReplace">Заменить</button>
+     <button type="button" id="referenceAdd" aria-label="Добавить ещё изображения" title="Добавить ещё изображения">+ Ещё</button>
+    </div>
+   </div>
+   <div class="referenceFields">
+    <label for="referenceName">Название <small>(необязательно)</small>
+     <input id="referenceName" name="name" maxlength="160" placeholder="Без названия" autofocus>
+    </label>
+    <label for="referencePrompt">Промпт
+     <textarea id="referencePrompt" name="prompt" rows="4" maxlength="16000" spellcheck="false" placeholder="Текст для генерации"></textarea>
+    </label>
+   </div>
+  </div>
+  <div id="referenceBatch" hidden>
+   <div id="referenceStrip" role="group" aria-label="Выберите референс для редактирования"></div>
+   <button type="button" id="referenceRemove" title="Убрать выбранную картинку из загрузки">Убрать</button>
+  </div>
+  <p id="referenceError" role="alert"></p>
+  <div class="referenceActions">
+   <button type="button" id="referenceDelete" hidden>Удалить</button>
+   <button type="submit" id="referenceSave" class="primary">Сохранить</button>
+   <button type="submit" id="referenceApply" class="primary" title="Открыть в новой вкладке обычной генерации" hidden>Открыть в генерации</button>
+  </div>
+ </form>
 </dialog>
 <div id="sceneDraft"></div>
 <dialog id="libraryPreview" aria-labelledby="libraryTitle">
@@ -1067,7 +1142,7 @@
    </div>
    <div class="cardText">
     <label><span id="cardNameLabel">Имя</span><input id="cardName" required maxlength="16000" autocomplete="off"></label>
-    <label>Базовый промпт<textarea id="cardBase" rows="2" maxlength="16000" spellcheck="false" placeholder="По умолчанию используется имя"></textarea></label>
+    <div class="hintField"><label for="cardBase" data-hint="characterBase">Базовый промпт</label><textarea id="cardBase" rows="2" maxlength="16000" spellcheck="false" placeholder="По умолчанию используется имя"></textarea></div>
     <div>
      <div class="between"><label for="cardFull" id="cardFullLabel">Полный промпт</label><button type="button" id="generateCardEnvironment" aria-haspopup="dialog" title="Сгенерировать окружение" aria-label="Сгенерировать окружение" hidden></button></div>
      <textarea id="cardFull" rows="5" maxlength="16000" spellcheck="false" placeholder="Включите базовый тег и детали"></textarea>
@@ -1080,7 +1155,7 @@
        STYLE_FAMILIES_HERE
       </select>
      </label>
-     <details class="loraPanel"><summary>LoRA стиля<span></span></summary></details>
+     <details class="loraPanel"><summary><span data-hint="lora">LoRA стиля</span><span></span></summary></details>
     </div>
     <p id="cardHint"></p>
    </div>
@@ -1284,9 +1359,9 @@
 <summary data-glyph="prompt">Промпты<small id="profileSummary"></small></summary>
 <div>
 <label>Профиль промпта<select id="promptProfile"></select></label>
-<label for="qualityPrompt">Базовый промпт по умолчанию</label>
+<div class="hintField"><label data-hint="base" for="qualityPrompt">Базовый промпт по умолчанию</label></div>
 <textarea id="qualityPrompt" rows="3" maxlength="16000" spellcheck="false" aria-describedby="qualityHint" placeholder="masterpiece, best quality, highres"></textarea>
-<p id="qualityHint">Заполняет промпт в новых вкладках обычной генерации, рандомайзера и теста LoRA. В каждой вкладке его можно изменить или удалить.</p>
+<p id="qualityHint">Сохраняется отдельно для каждой модели. При смене модели заменяет базовый промпт в обычной генерации. В новых вкладках также заполняет промпт рандомайзера и теста LoRA.</p>
 </div>
 </details>
 <details id="engineSampling">
@@ -1313,6 +1388,10 @@
 </div>
 </details>
 <h3>Приложение</h3>
+<label class="between hintSetting" for="showHints">
+ <span aria-hidden="true">?</span>Подсказки к параметрам
+ <input id="showHints" type="checkbox" role="switch" checked>
+</label>
 <details id="engineOpenai">
 <summary data-glyph="sparkles">OpenAI<small>API-ключ</small></summary>
 <div id="openaiKeys">
@@ -1516,6 +1595,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="icon-lab" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M8 13h8"/></symbol>
 <symbol id="icon-repeat" viewBox="0 0 24 24"><path d="M4 10V4m0 6h6M4 10a8 8 0 1 1 1 7"/></symbol>
+<symbol id="icon-reference" viewBox="0 0 24 24"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z M9.5 9h5M12 6.5v5"/></symbol>
 <symbol id="icon-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.4 7 1-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-1Z"/></symbol>
 <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></symbol>
 <symbol id="icon-restore" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8.5 8.5 0 1 1 2 7"/></symbol>
@@ -1571,7 +1651,7 @@
 <select id="upscale-upscaler" data-upscaler>UPSCALERS_HERE</select>
 <p id="upscaleSize"></p>
 </fieldset>
-<div id="upscaleLoras"><details class="loraPanel"><summary>LoRA для Upscale<span></span></summary></details></div>
+<div id="upscaleLoras"><details class="loraPanel"><summary><span data-hint="lora">LoRA для Upscale</span><span></span></summary></details></div>
 <p id="upscaleHint">Увеличенная копия появится в галерее. Оригинал сохранится.</p>
 <p id="upscaleError" role="alert" class="danger"></p>
 <div class="row"><button id="cancelUpscale" type="button">Отмена</button>

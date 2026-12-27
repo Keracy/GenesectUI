@@ -17,6 +17,44 @@ MOSS_EDIT_FILE = dict(
     size=297382216,
     sha="17a48b8c605dcffdedb92a2b887d18cf316505be90802717669fb6556098dcdf",
 )
+
+# Ref Fast V2 is a dual-stream adapter. It cannot be merged as a style LoRA.
+MOSS_FACE_NAME = "moss_ref_fast_v2_r64_ep06_latest_step021000_loss50781.safetensors"
+MOSS_FACE = dict(
+    path="MOSS-Image/" + MOSS_FACE_NAME,
+    url="https://huggingface.co/dawn6666/ComfyUI-MOSS-Ref-Fast/resolve/"
+        "678bc103e92646799c7aeb280f72d55a1e299bbe/lora/" + MOSS_FACE_NAME,
+    size=429612104,
+    sha="da66cf86081f9cd2eeac4ef6ce811457ddb56119e1ec4afcd276be3be990646e",
+)
+
+# These are functional adapters. A user selects exactly one, independently of style LoRAs.
+KREA_LICENSE = "b82a2805162bde714a4eb27b9063c4fc3345d08a30be055134a6160e5430ba74"
+KREA_FACE = {
+    "identity_v2": dict(
+        path="Krea2/identity_v2/krea2_identity_edit_v2_r64.safetensors",
+        url="https://huggingface.co/conradlocke/krea2-identity-edit/resolve/"
+            "f33b26291c640e8ec50b0da420bfee3c9a660daa/krea2_identity_edit_v2_r64.safetensors",
+        size=457140008,
+        sha="2b35d52aec027fa627fd0b98adff405ee030edecbb816608ed7fc445a69a756b",
+        licenses={
+            "LICENSE.pdf": KREA_LICENSE,
+            "LICENSE_V2.md": "39808056e41033e22916e486ec52120790e6eb13d42fc7a8fce0632c86becd32",
+            "NOTICE": "375bf24f07bc12f48d365ecd79390e6dffc5546ed55352cbf1ef35f0ccfcf381",
+        },
+    ),
+    "reid": dict(
+        path="Krea2/reid/krea2_reid_rank32.safetensors",
+        url="https://huggingface.co/yijunwang2/krea2-reid/resolve/"
+            "da2d32b1aaaa62fdba496e3d1bec856cc94238c3/krea2_reid_rank32.safetensors",
+        size=228587752,
+        sha="a80349faee4a2d80eff9a83820cd523c74cd0bbc6039cee21fa34b084d967944",
+        licenses={
+            "LICENSE.pdf": KREA_LICENSE,
+            "NOTICE": "24217e1c67cf502e67e02db76f64f2d37eb364f4766d0f43e5eee28be038bd8e",
+        },
+    ),
+}
 KINDS = {"checkpoint": "checkpoints", "text_encoder": "text_encoders", "vae": "vae"}
 PACKS = {
     "krea2": dict(checkpoint=[k for k in FILES if k.startswith(("krea2_turbo_", "krea2_raw_"))],

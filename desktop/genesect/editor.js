@@ -8,6 +8,7 @@ import { mountPromptTags, splitPromptTags } from './prompt-tags.js';
 import { mountModelCatalog } from './model-catalog.js';
 import { mountMobileShare } from './mobile-share.js';
 import { mountLayout } from './editor/layout.js';
+import { mountHints } from './editor/hints.js';
 import { mountSizes } from './editor/sizes.js';
 import { mountScenes } from './editor/scenes.js';
 import { mountGallery } from './editor/gallery.js';
@@ -230,7 +231,7 @@ function updateLoraPanel(row) {
     const summary =
       row === hiresLoras
         ? $('hiresLoraBlock').querySelector('.loraSummary')
-        : panel.querySelector('summary span');
+        : panel.querySelector('summary > span:last-child');
     summary.title = [...used].join(', ');
     summary.textContent = used.size ? ' · ' + summary.title : '';
   }
@@ -569,16 +570,22 @@ function modelKey(name) {
   return 'imageModel.' + (hash >>> 0);
 }
 function storedModel(name) {
+  if (!name) return null;
   const record = parent.readPref(modelKey(name));
   return record?.engine?.checkpoint === name ? record : null;
 }
 function engineValues() {
   return { ...modelState, ...values(['checkpoint', 'sampler', 'scheduler']) };
 }
-function rememberModel() {
-  if (modelReady && modelName && modelName === $('checkpoint').value) {
-    parent.remember(modelKey(modelName), { engine: engineValues(), fields: values(modelFields) });
-  }
+function rememberModel(changes = {}) {
+  if (!modelReady || !modelName) return;
+  // During a switch the selector already shows the next checkpoint.
+  parent.remember(modelKey(modelName), {
+    ...storedModel(modelName),
+    engine: { ...engineValues(), checkpoint: modelName },
+    fields: values(modelFields),
+    ...changes,
+  });
 }
 function applyModelFields(record, defaults, skipBatch = false) {
   for (const [i, group] of generationGroups.entries()) {
@@ -598,7 +605,7 @@ function toggleSceneControl(panel, reason) {
 function renderModel() {
   const name = $('checkpoint').value,
     item = engineCatalog?.profiles?.[name];
-  references.showModel(item?.architecture ?? modelState.architecture, engineCatalog?.moss_edit);
+  references.showModel(item?.architecture ?? modelState.architecture, engineCatalog);
   limits = item || {};
   refresh();
   updateLabMode();
@@ -682,43 +689,32 @@ function renderModel() {
   for (const panel of document.querySelectorAll('.sceneControl')) {
     toggleSceneControl(panel, reason);
   }
-  for (const element of [
-    $('qualityPrompt'),
-    $('qualityHint'),
-    document.querySelector('label[for=qualityPrompt]'),
-  ]) {
-    element.hidden = prompt_profile !== 'legacy';
-  }
+  syncQualityPrompt();
   if (blocked) notes.push(reason + '.');
   $('modelHint').textContent = notes.filter(Boolean).join(' ');
   $('modelHint').hidden = !$('modelHint').textContent;
 }
 function selectModel() {
   const name = $('checkpoint').value,
+    changed = modelName !== name,
     record = storedModel(name),
     item = engineCatalog?.profiles?.[name];
+  if (changed) rememberModel();
   if (!item) {
     modelState = {};
     references.showModel(null);
     modelName = name;
     cardDeck.modelChanged();
-    saveEngine();
-    refreshEngine();
-    return;
+    syncQualityPrompt();
+  } else {
+    const chosen = record?.engine || item.defaults;
+    modelState = record?.engine || {};
+    selectItems('sampler', engineCatalog.samplers, chosen.sampler);
+    selectItems('scheduler', engineCatalog.schedulers, chosen.scheduler);
+    renderModel();
+    applyModelFields(record, item.defaults);
   }
-  // The select has already changed. Save the previous tab values under the previous name.
-  if (modelName && modelName !== name) {
-    parent.remember(modelKey(modelName), {
-      engine: { ...engineValues(), checkpoint: modelName },
-      fields: values(modelFields),
-    });
-  }
-  const chosen = record?.engine || item.defaults;
-  modelState = record?.engine || {};
-  selectItems('sampler', engineCatalog.samplers, chosen.sampler);
-  selectItems('scheduler', engineCatalog.schedulers, chosen.scheduler);
-  renderModel();
-  applyModelFields(record, item.defaults);
+  if (changed) applyModelPrompt();
   saveEngine();
   refreshEngine();
 }
@@ -753,6 +749,7 @@ function engineMsg(message, error = false) {
 function saveEngine() {
   rememberModel();
   const data = engineValues();
+  host.rememberEngine(data);
   const note = $('engineSaveNote');
   note.textContent = 'Сохранение…';
   engineSave = engineSave
@@ -766,10 +763,35 @@ function saveEngine() {
       note.textContent = 'Не удалось сохранить настройки.';
     });
 }
-function checkpointOption(name) {
-  const item = engineCatalog?.profiles?.[name];
-  if (!item) return new Option(name, name);
-  const family = engineCatalog.prompts?.[item.prompt_profile] || item.label;
+const modelOrder = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+function checkpointOptions(names) {
+  if (!engineCatalog) return names.map((name) => new Option(name, name));
+  const groups = new Map();
+  for (const name of names) {
+    const item = engineCatalog.profiles?.[name];
+    // Unknown files can inherit a fallback prompt profile solely for generation.
+    const family =
+      !item || (item.architecture === 'unknown' && item.confidence === 'fallback')
+        ? null
+        : engineCatalog.prompts?.[item.prompt_profile] || item.label;
+    if (!groups.has(family)) groups.set(family, []);
+    groups.get(family).push(name);
+  }
+  const families = [...groups.keys()].sort((a, b) => {
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return modelOrder.compare(a, b);
+  });
+  return families.map((family) => {
+    const group = document.createElement('optgroup');
+    group.label = family ?? 'Другие';
+    for (const name of groups.get(family).sort(modelOrder.compare)) {
+      group.append(checkpointOption(name, group.label));
+    }
+    return group;
+  });
+}
+function checkpointOption(name, family) {
   const option = new Option(name + ' · ' + family, name);
   if (!('HTMLSelectedContentElement' in window) || !CSS.supports('appearance', 'base-select')) return option;
   const row = document.createElement('span'),
@@ -785,7 +807,9 @@ function checkpointOption(name) {
 }
 function selectItems(id, items, current) {
   const box = $(id);
-  box.replaceChildren(...items.map(id === 'checkpoint' ? checkpointOption : (s) => new Option(s, s)));
+  box.replaceChildren(
+    ...(id === 'checkpoint' ? checkpointOptions(items) : items.map((s) => new Option(s, s)))
+  );
   if (current && !items.includes(current)) box.append(new Option(current + ' · недоступно', current));
   box.value = current || items[0] || '';
   box.title = box.value;
@@ -869,12 +893,22 @@ async function refreshEngine(retries = 0) {
       }, 3000);
   }
 }
+function modelPrompt() {
+  const saved = storedModel(modelName)?.qualityPrompt;
+  if (typeof saved === 'string') return saved;
+  // Earlier versions shared one default across Illustrious and NoobAI checkpoints.
+  return modelState.prompt_profile && modelState.prompt_profile !== 'legacy'
+    ? ''
+    : parent.readPref('qualityPrompt', '');
+}
 function syncQualityPrompt() {
-  const value = parent.readPref('qualityPrompt', '');
+  const value = modelPrompt();
   if ($('qualityPrompt').value !== value) $('qualityPrompt').value = value;
 }
 $('qualityPrompt').oninput = (e) => {
-  parent.remember('qualityPrompt', e.target.value);
+  const usingDefault = $('plainBasePrompt').value === joinPrompt(modelPrompt());
+  rememberModel({ qualityPrompt: e.target.value });
+  if (usingDefault) applyModelPrompt();
 };
 const openaiSettings = (() => {
   const input = $('openaiKey'),
@@ -1013,8 +1047,6 @@ function bindProject(record) {
 }
 function applyProject(record) {
   const form = record.form;
-  if (form.engine && !host.draft?.engine && modelName !== form.engine.checkpoint)
-    restoreEngine(form.engine, { includeSampler: true });
   restoreDrafts(form);
   for (const id of formFields) restoreField($(id), form[id] ?? '');
   $('batchMode').value = form.batchMode || (form.enabled ? 'hires' : 'base');
@@ -1509,7 +1541,12 @@ async function execute(action, single = false) {
     if (action === 'pause') data.job_id = taskMeta.job?.id;
     const s = await call(action, data);
     if (action === 'state' && host.first && s.total && sameProject(s)) {
-      if (!host.draft?.engine && s.options?.backend === 'comfy' && s.options.checkpoint) {
+      if (
+        !host.preferredEngine &&
+        !host.draft?.engine &&
+        s.options?.backend === 'comfy' &&
+        s.options.checkpoint
+      ) {
         restoreEngine(s.options, { includeSampler: true });
         refreshEngine();
         refreshControls();
@@ -1583,6 +1620,7 @@ async function poll() {
 }
 const galleryUI = mountGallery({
   token,
+  saveReference: (picture) => cardDeck.saveReference(picture),
   readLoras,
   hiresLoras,
   initLoras,
@@ -1938,8 +1976,18 @@ function insertPlainTags({ field, value, caret }) {
   field.setSelectionRange(caret, caret);
   if (!field.classList.contains('viewAsTags')) field.focus();
 }
-function rebuildPlainPrompt() {
-  $('plainPrompt').value = plainPositive();
+function applyModelPrompt() {
+  const field = $('plainBasePrompt');
+  const base = joinPrompt(modelPrompt());
+  if (field.value === base) return;
+  // The builder's final text may contain edits made outside its individual blocks.
+  const text = withoutBase($('plainPrompt').value);
+  field.value = base;
+  promptTags.refresh('plainBasePrompt');
+  if (!simpleView()) rebuildPlainPrompt({ plainPrompt: text });
+}
+function rebuildPlainPrompt(overrides) {
+  $('plainPrompt').value = plainPositive(overrides);
   cardDeck.promptCards.sync('plainPrompt');
   promptTags.refresh('plainPrompt');
 }
@@ -1999,10 +2047,9 @@ function fillManual(recipe, picture) {
 }
 // The right-hand settings also belong to plainForm. Only a full recipe should reset them.
 function fillManualEditor(recipe, picture) {
-  sourceFrames.plain = picture ? { file: picture.file, series: picture.series } : null;
   $('cnAuto').checked = $('cnAuto').defaultChecked;
   cnReset(recipe.controls);
-  references.restore(recipe.moss_edit);
+  references.restore(recipe.moss_edit, recipe.krea_face, recipe.moss_face);
   $('plainNeg').value = recipe.negative ?? '';
   const parts = recipe.prompt_parts;
   if (parts?.length === plainPartIds.length) {
@@ -2018,21 +2065,41 @@ function fillManualEditor(recipe, picture) {
   }
   initLoras(plainLoras, recipe.loras || []);
   plainLoras.querySelector('details').open = !!recipe.loras?.length;
-  $('plainRef').hidden = !picture;
-  $('plainThumb').hidden = !picture;
-  if (picture) {
-    $('plainThumb').src = pictureUrl(picture);
-    $('plainSource').textContent = frameDate(picture) + ' · Seed ' + recipe.seed;
-  } else {
-    $('plainThumb').removeAttribute('src');
-    $('plainSource').textContent = '';
-  }
-  $('plainWarning').textContent = recipe.warning || '';
+  showPlainSource(
+    picture ? { file: picture.file, series: picture.series } : null,
+    picture ? frameDate(picture) + ' · Seed ' + recipe.seed : '',
+    recipe.warning
+  );
   $('plainError').textContent = $('plainStatus').textContent = '';
   plainInitialized = true;
   if (simpleView()) enterSimple();
   else setPlainView(null);
   promptTags.refresh('plainNeg');
+}
+function showPlainSource(picture, label, warning = '') {
+  sourceFrames.plain = picture;
+  const thumb = $('plainThumb'),
+    info = $('plainReferenceInfo');
+  $('plainRef').hidden = $('plainZoom').hidden = thumb.hidden = !picture;
+  if (picture) thumb.src = picture.source ? cnUrl(picture.source) : pictureUrl(picture);
+  else thumb.removeAttribute('src');
+  thumb.alt = label || 'Исходный кадр';
+  $('plainSource').textContent = label;
+  $('plainWarning').textContent = warning;
+  info.textContent = picture?.info || '';
+  info.hidden = !info.textContent;
+}
+function openReferenceTab({ source, name, recipe }) {
+  host.createGeneration({
+    engine: engineValues(),
+    fromReference: { source, name, prompt: recipe.prompt || '' },
+  });
+}
+function fillReference({ prompt, source, name }) {
+  fillManualEditor({ prompt, prompt_parts: ['', '', prompt] });
+  refreshPlainCount();
+  updateManualMode();
+  showPlainSource({ source }, name || 'Референс');
 }
 async function loadRecipe(picture, toLab = false, only = false) {
   if (!picture) return;
@@ -2069,8 +2136,9 @@ async function loadRecipe(picture, toLab = false, only = false) {
     else $('repeatError').textContent = e.message;
   }
 }
+$('plainZoom').onclick = () => cnView($('plainThumb'));
 $('plainThumb').onerror = () => {
-  $('plainThumb').hidden = true;
+  $('plainZoom').hidden = $('plainThumb').hidden = true;
 };
 $('plainMode').onchange = updateManualMode;
 $('plainReset').onclick = () => {
@@ -2141,22 +2209,21 @@ async function init() {
   projectBusy = true;
   projectControls();
   try {
-    // Seed new fields once. Projects, recipes and restored tabs own their text, including empty strings.
-    const initial = host.draft?.engine || host.project?.form?.engine || (await call('engine/get'));
+    // Restored tabs own their text, including empty strings.
+    const record = host.project;
+    const initial =
+      host.draft?.engine || host.preferredEngine || record?.form?.engine || (await call('engine/get'));
     initialDefaults = initial.defaults;
     restoreEngine(initial, { includeSampler: true });
     if (!host.draft?.form) {
-      const base =
-        initial.prompt_profile && initial.prompt_profile !== 'legacy'
-          ? ''
-          : joinPrompt(parent.readPref('qualityPrompt', ''));
+      const base = joinPrompt(modelPrompt());
       $('template').value = base;
       $('labPrompt').value = base;
       fillManual({ prompt: base });
     }
     refreshEngine(30);
-    const record = host.project;
     await execute('state');
+    if (!host.preferredEngine && !host.draft?.engine && !host.creating) host.rememberEngine(engineValues());
     if (record && workspace.randomizerDefaults) {
       bindProject(record);
       savedForm = JSON.stringify(projectForm());
@@ -2358,6 +2425,10 @@ const videoUI = mountVideo({
 });
 updateLabMode();
 const { cardDeck } = mountCards({
+  references,
+  openReferenceTab,
+  cnView,
+  frameMessage,
   scheduleValidation,
   call,
   readLoras,
@@ -2445,6 +2516,8 @@ const { cardDeck } = mountCards({
 });
 const workspace = mountWorkspace({
   references,
+  showPlainSource,
+  fillReference,
   refreshUpscalers,
   refreshEngine,
   loadLoras,
@@ -2669,6 +2742,7 @@ const { modelHub } = mountModelCatalog({
 });
 
 document.documentElement.dataset.theme = parent.document.documentElement.dataset.theme;
+mountHints(document);
 updateThemeTitle();
 init().then(async () => {
   restorePreferences();

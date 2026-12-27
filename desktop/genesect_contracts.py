@@ -26,6 +26,17 @@ class MossEdit(TypedDict):
     images: list[dict[str, str]]
 
 
+class MossFace(MossEdit):
+    adapter: Literal["ref_fast_v2"]
+
+
+class KreaFace(TypedDict):
+    adapter: Literal["identity_v2", "reid"]
+    weight: float
+    images: list[dict[str, str]]
+    ref_boost: NotRequired[float]
+
+
 class GenerationOptions(TypedDict):
     size: str
     steps: int
@@ -42,6 +53,8 @@ class GenerationOptions(TypedDict):
     shift: NotRequired[float]
     controls: NotRequired[list[dict]]
     moss_edit: NotRequired[MossEdit]
+    moss_face: NotRequired[MossFace]
+    krea_face: NotRequired[KreaFace]
     hires: NotRequired[dict]
     upscale: NotRequired[dict]
     quality_prompt: NotRequired[str]

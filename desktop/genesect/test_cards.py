@@ -1,11 +1,12 @@
 """Card regression tests. No network, ComfyUI or user data."""
 import base64
+import hashlib
 import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 import genesect_server as api
@@ -466,6 +467,122 @@ class CardsTest(unittest.TestCase):
                 api.command("/cards/save", dict(kind="scenes", card=raw))
         with self.assertRaises(ValueError):
             api.command("/cards/delete", dict(kind="scenes", id="../bad"))
+
+    def reference_image(self, color="blue"):
+        buf = io.BytesIO()
+        Image.new("RGB", (800, 400), color).save(buf, "PNG")
+        key = hashlib.sha256(buf.getvalue()).hexdigest()
+        api.atomic_write(api.control_dirs()[1] / (key + ".png"), buf.getvalue())
+        return key
+
+    def test_reference_library_scopes_edits_and_keeps_shared_images(self):
+        project = api.command("/project/save", dict(name="Studio", form=self.form))
+        scope = dict(kind="references", project_id=project["id"])
+        key = self.reference_image()
+        fields = dict(prompt="coast", negative="blur", checkpoint="sea.safetensors", sampler="euler",
+                      scheduler="normal", w="800", h="400", steps="24", guidance="0", seed="0")
+        card = dict(name="Берег", source=key, description="Свет справа", notes="Линза 50 мм", recipe=fields)
+        saved = api.command("/cards/save", dict(scope, card=card))
+        self.assertEqual(saved["recipe"], dict(fields, w=800, h=400, steps=24, guidance=0, seed=0))
+        self.assertEqual(api.command("/cards/list", scope)["items"], [saved])
+        self.assertEqual(api.control_file(key).parent, api.control_dirs()[0])
+        ref = dict(scope, id=saved["id"])
+        other = dict(ref, project_id="")
+        self.assertFalse(api.command("/cards/list", other)["items"])
+        for action in ("load", "delete", "update"):
+            with self.assertRaises(ValueError):
+                api.command("/cards/" + action, dict(other, card=card))
+        self.assertEqual(api.command("/cards/save", dict(other, card=card)), saved)
+        change = dict(ref, card=dict(card, name="Море", recipe=dict(seed="", steps="30")))
+        updated = api.command("/cards/update", change)
+        self.assertEqual(updated["recipe"]["steps"], 30)
+        self.assertNotIn("seed", updated["recipe"])
+        self.assertEqual(api.command("/cards/list", scope)["items"], [updated])
+        with self.assertRaises(ValueError):
+            api.command("/cards/update", change)
+        api.command("/cards/delete", dict(scope, id=updated["id"]))
+        self.assertFalse(api.command("/cards/list", scope)["items"])
+        self.assertEqual(api.command("/cards/load", other), dict(card, recipe=saved["recipe"]))
+        self.assertIn(key, api.control_usage("editor"))
+        api.command("/cards/delete", other)
+        self.assertNotIn(key, api.control_usage("editor"))
+
+    def test_reference_keeps_frame_recipe_after_gallery_deletion(self):
+        project = api.command("/project/save", dict(name="Studio", form=self.form))
+        scope = dict(kind="references", project_id=project["id"])
+        folder = api.ROOT / "2026-01-01_01-01-01_0001"
+        picture = dict(series=folder.name, file="0001_1.png")
+        source, portrait, pose = [self.reference_image(color) for color in ("red", "green", "blue")]
+        face = dict(adapter="identity_v2", weight=.9, images=[dict(source=portrait, role="identity")])
+        opts = dict(backend="comfy", checkpoint="old.safetensors", architecture="krea2", sampler="euler",
+                    scheduler="normal", steps=8, guidance=1, size="832x1024", krea_face=face)
+        frame = dict(seed=1, prompt="sunlight, ink", loras=[dict(id="light", weight=1)],
+                     controls=[dict(kind="openpose", map=pose)])
+        api.save_json(folder / "project.json", dict(id=scope["project_id"]))
+        api.save_json(folder / "queue.json", dict(options=opts, images=[frame], manual_prompt="sunlight",
+                      prompt_parts=["", "", "sunlight"], manual_triggers={"light": "ink"}))
+        (folder / picture["file"]).write_bytes(b"frame")
+        card = dict(name="Sunlight", source=source)
+        request = dict(scope, picture=picture, card=card)
+        with self.assertRaises(ValueError):
+            api.command("/cards/save", dict(request, project_id=""))
+        saved = api.command("/cards/save", request)
+        self.assertNotIn("lab_source", saved["recipe"])
+        self.assertNotIn("project_id", saved["recipe"])
+        self.assertEqual(saved["recipe"]["krea_face"], face)
+        self.assertEqual(saved["recipe"]["loras"][0]["trigger"], "ink")
+        (folder / picture["file"]).unlink()
+        (folder / "queue.json").unlink()
+        self.assertEqual(api.control_usage("editor"), {source, portrait, pose})
+        for key in (source, portrait, pose):
+            self.assertEqual(api.control_file(key).parent, api.control_dirs()[0])
+        self.assertEqual(api.command("/cards/load", dict(scope, id=saved["id"]))["recipe"], saved["recipe"])
+        edited = api.command("/cards/update", dict(scope, id=saved["id"],
+                             card=dict(card, notes="Blue", recipe=dict(prompt="ocean", controls=[]))))
+        self.assertEqual(edited["recipe"]["controls"], frame["controls"])
+        for key in ("manual_prompt", "prompt_parts"):
+            self.assertNotIn(key, edited["recipe"])
+        self.assertNotIn("trigger", edited["recipe"]["loras"][0])
+        changed = api.command("/cards/update", dict(scope, id=edited["id"],
+                              card=dict(card, recipe=dict(checkpoint="new.safetensors"))))
+        self.assertEqual(changed["recipe"]["prompt"], "ocean")
+        for key in ("architecture", "loras", "controls", "krea_face"):
+            self.assertNotIn(key, changed["recipe"])
+        self.assertEqual(api.control_usage("editor"), {source})
+
+    def test_reference_library_accepts_optional_fields_and_rejects_invalid_data(self):
+        scope = dict(kind="references")
+        basic = dict(name="Portrait", source=self.reference_image())
+        for change in (dict(name=1), dict(name="x"*161), dict(notes="x"*8001), dict(description=1),
+                       dict(source="../file"), dict(source="0"*64), dict(recipe=[])):
+            with self.assertRaises(ValueError):
+                api.command("/cards/save", dict(scope, card=dict(basic, **change)))
+        for fields in (dict(prompt="x"*16001), dict(seed=4294967296), dict(guidance="nan"),
+                       dict(steps=1.5), dict(w=0), dict(h=20000), dict(sampler=False)):
+            with self.assertRaises(ValueError):
+                api.command("/cards/save", dict(scope, card=dict(basic, recipe=fields)))
+        saved = api.command("/cards/save", dict(scope, card=basic))
+        self.assertEqual(saved["recipe"], {})
+        injected = dict(controls=[dict(map="unknown")], loras=[dict(id="light")], project_id="x")
+        self.assertEqual(api.command("/cards/save", dict(scope, card=dict(basic, recipe=injected))), saved)
+        self.assertEqual(api.command("/cards/list", scope)["items"], [saved])
+        unnamed = api.command("/cards/update", dict(scope, id=saved["id"], card=dict(basic, name=" ")))
+        self.assertEqual(unnamed["name"], "")
+        self.assertEqual(api.command("/cards/save", dict(scope, card=dict(source=basic["source"]))), unnamed)
+        self.assertEqual(api.command("/cards/list", scope)["items"], [unnamed])
+
+    def test_reference_thumbnail_is_scoped_to_session_and_resized(self):
+        key = self.reference_image()
+        handler = Mock(path=f"/thumb/control/{api.TOKEN}/{key}")
+        api.Handler.do_GET(handler)
+        data, mime = handler.send_data.call_args.args
+        self.assertEqual(mime, "image/webp")
+        with Image.open(io.BytesIO(data)) as preview:
+            self.assertEqual(preview.size, (448, 224))
+        for path in (f"/thumb/control/wrong/{key}", f"/thumb/control/{api.TOKEN}/../{key}"):
+            handler = Mock(path=path)
+            api.Handler.do_GET(handler)
+            handler.send_error.assert_called_once_with(404)
 
     def test_browse_catalogue_without_query_and_page_shuffle(self):
         from urllib.parse import parse_qs, urlsplit

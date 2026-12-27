@@ -736,12 +736,14 @@ input[type=checkbox]{accent-color:var(--accent)}
   select option:enabled:is(:hover,:focus-visible){background:var(--hover);color:var(--text);outline:none}
   select option::checkmark{order:1;margin-left:auto;color:var(--accent)}
   #checkpoint::picker(select){width:anchor-size(width)}
+  #checkpoint optgroup{font:600 13px/1.6 var(--ui);color:var(--sub);padding-block:3px}
+  #checkpoint optgroup+optgroup{border-top:1px solid var(--line);margin-top:3px;padding-top:6px}
   #checkpoint option{position:relative;padding-inline-end:30px}
   #checkpoint option::checkmark{position:absolute;right:9px}
   .checkpointRow{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0}
   .checkpointRow>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .checkpointRow>span:last-child{flex:none;color:var(--sub);font-size:13px;white-space:nowrap}
-  #checkpoint option:checked .checkpointRow>span:last-child{color:inherit}
+  #checkpoint optgroup .checkpointRow>span:last-child{display:none}
  }
 }
 main input:not([type=checkbox],[type=radio]):enabled:hover,main textarea:enabled:hover{border-color:var(--checkEdge)}
@@ -1000,6 +1002,11 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 #engineDialog #engineClose{background:transparent;min-width:32px;height:32px;border:0;padding:4px;color:var(--sub)}
 #engineDialog #engineClose:hover{background:var(--hover);color:var(--text)}
 #engineDialog label{margin-top:16px;color:var(--sub);font-size:14px}
+#engineDialog .hintField{margin-top:16px}
+#engineDialog .hintSetting{margin:0;padding:12px 0;gap:11px;border-bottom:1px solid var(--line);font:600 15px/21px var(--ui);color:var(--text)}
+.hintSetting span{display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:600 13px/1 var(--ui);color:var(--sub)}
+#showHints{appearance:none;flex:none;margin:0 0 0 auto;cursor:pointer}
+@media(forced-colors:active){#showHints{appearance:auto}}
 #engineDialog select{width:100%;margin-top:6px;min-height:40px;text-overflow:ellipsis}
 #engineDialog #qualityPrompt{min-height:78px;max-height:35dvh;resize:vertical;margin:6px 0 0;padding:9px 11px;font:14px/1.5 var(--ui)}
 #qualityHint,#openaiKeyHint{margin:6px 0 0;color:var(--muted);font:13px/1.4 var(--ui)}
@@ -1019,10 +1026,10 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 #engineDialog #shareNetwork{margin:18px 0 10px}
 #shareAddr{display:block;width:100%;margin-top:6px}
 #shareSwitch{padding:14px 0;border-block:1px solid var(--line);font-weight:600}
-#shareSwitch #shareToggle{display:flex;min-width:40px;width:40px;min-height:24px;height:24px;align-items:center;justify-content:flex-start;background:var(--edge);padding:3px;border:0;border-radius:20px}
-#shareToggle::before{content:"";width:18px;height:18px;border-radius:50%;background:white}
-#shareSwitch #shareToggle[aria-checked=true]{justify-content:flex-end;background:var(--accent)}
-#shareToggle[aria-checked=true]::before{background:var(--on)}
+#shareSwitch #shareToggle,#showHints{display:flex;min-width:40px;width:40px;min-height:24px;height:24px;align-items:center;justify-content:flex-start;background:var(--edge);padding:3px;border:0;border-radius:20px}
+#shareToggle::before,#showHints::before{content:"";width:18px;height:18px;border-radius:50%;background:white}
+#shareSwitch #shareToggle[aria-checked=true],#showHints:checked{justify-content:flex-end;background:var(--accent)}
+#shareToggle[aria-checked=true]::before,#showHints:checked::before{background:var(--on)}
 #shareActive:not([hidden]){display:grid;grid-template-columns:37% 1fr;gap:18px;align-items:center;margin:16px 0}
 #shareActive canvas{width:100%;height:auto;border-radius:7px;image-rendering:pixelated}
 #shareActive p:first-child{margin:0}

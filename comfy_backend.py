@@ -120,19 +120,65 @@ def is_video_lora(filename):
             or (WAN_LORA_DIR / path).is_file())
 
 
+REFERENCE_LORA_NAMES = {Path(registry.MOSS_EDIT).name.casefold(),
+                        registry.MOSS_FACE_NAME.casefold(),
+                        *(Path(item["path"]).name.casefold() for item in registry.KREA_FACE.values())}
+
+
 def is_reference_lora(filename):
     path = Path(filename.replace("\\", "/"))
-    return (path.name.casefold() == Path(registry.MOSS_EDIT).name.casefold()
+    return (path.name.casefold() in REFERENCE_LORA_NAMES or path.name.casefold().startswith("moss_ref_fast_v2_")
             or (CHECKPOINT_DIR.parent / "References" / path).is_file())
 
 
-def moss_edit_status():
-    path = CHECKPOINT_DIR.parent / "References" / registry.MOSS_EDIT
+def reference_status(filename, size):
+    path = CHECKPOINT_DIR.parent / "References" / filename
     if not path.is_file():
         return "missing"
-    if path.stat().st_size != registry.MOSS_EDIT_FILE["size"]:
+    if path.stat().st_size != size:
         return "invalid"
     return "installed"
+
+
+def moss_edit_status():
+    return reference_status(registry.MOSS_EDIT, registry.MOSS_EDIT_FILE["size"])
+
+
+def moss_face_status():
+    item = registry.MOSS_FACE
+    return reference_status(item["path"], item["size"])
+
+
+def moss_face_adapter(arch, adapter):
+    if arch != "moss_image" or adapter != "ref_fast_v2":
+        raise ValueError("Для MOSS Ref Fast V2 выберите MOSS-Image.")
+    if moss_face_status() != "installed":
+        raise ValueError("Проверьте MOSS Ref Fast V2 в разделе «Референсы».")
+    node = "GenesectMossRefFast"
+    inputs = api("/object_info/" + node).get(node, {}).get("input", {}).get("required", {})
+    if not {"adapter", "image", "model", "vae", "strength"} <= inputs.keys():
+        raise ValueError("Нет узла MOSS Ref Fast V2. Перезапустите ComfyUI через Genesect.")
+    return reference_filename(registry.MOSS_FACE["path"])
+
+
+def krea_face_status(adapter):
+    item = registry.KREA_FACE[adapter]
+    return reference_status(item["path"], item["size"])
+
+
+def krea_face_adapter(arch, adapter):
+    if arch != "krea2" or not isinstance(adapter, str) or adapter not in registry.KREA_FACE:
+        raise ValueError("Выберите Krea 2 и один из адаптеров лица.")
+    if krea_face_status(adapter) != "installed":
+        raise ValueError("Проверьте адаптер лица Krea 2 в разделе «Референсы».")
+    nodes = ({"Krea2EditModelPatch": "ref_position", "Krea2EditGroundedEncode": "image"}
+             if adapter == "identity_v2"
+             else {"Krea2OstrisEditModelPatch": "kv_cache", "TextEncodeKrea2OstrisEdit": "image1"})
+    for node, field in nodes.items():
+        spec = api("/object_info/" + node).get(node, {}).get("input", {})
+        if field not in spec.get("required", {}) and field not in spec.get("optional", {}):
+            raise ValueError(f"Нет совместимого узла {node}. Перезапустите ComfyUI через Genesect.")
+    return reference_filename(registry.KREA_FACE[adapter]["path"])
 
 
 def moss_edit_adapter(arch):
@@ -140,8 +186,12 @@ def moss_edit_adapter(arch):
         raise ValueError("Референсы доступны только для MOSS-Image.")
     if moss_edit_status() != "installed":
         raise ValueError("Проверьте MOSS-Image Edit LoRA в разделе «Референсы».")
+    return reference_filename(registry.MOSS_EDIT)
+
+
+def reference_filename(filename):
     for name in choices("LoraLoaderModelOnly", "lora_name"):
-        if name.replace("\\", "/") == registry.MOSS_EDIT:
+        if name.replace("\\", "/") == filename:
             return name
     raise ValueError("Перезапустите ComfyUI, чтобы подключить папку AI_Models/References.")
 
@@ -511,6 +561,46 @@ REFERENCE_ROLES = {
 }
 
 
+def reference_images(options):
+    refs = options.get("krea_face") or options.get("moss_face") or options.get("moss_edit")
+    return refs["images"] if refs else []
+
+
+def krea_face_graph(add, token, p, model, clip, vae):
+    """Keep the portrait separate from the sampled latent so the prompt controls the scene."""
+    face = p["krea_face"]
+    identity = face["adapter"] == "identity_v2"
+    image = add("ref0", "LoadImage", image=f"{token}_ref0.png")
+    image = add("refSize0", "ImageScaleToTotalPixels", image=image, resolution_steps=16,
+                upscale_method="lanczos" if identity else "area",
+                megapixels=1. if identity else (384 / 1024) ** 2)
+
+    def encode(name, prompt):
+        if identity:
+            return add(name, "Krea2EditGroundedEncode", clip=clip, image=image,
+                       prompt=prompt, grounding_px=768)
+        encoded = add(name + "Encode", "TextEncodeKrea2OstrisEdit", clip=clip,
+                      image1=image, vae=vae, prompt=prompt)
+        return add(name, "FluxKontextMultiReferenceLatentMethod", conditioning=encoded,
+                   reference_latents_method="index_timestep_zero")
+
+    positive = encode("pos", p["prompt"])
+    negative = encode("neg", p.get("negative_prompt", "") if p["guidance"] != 1 else "")
+    if identity:
+        # Fit the source to each pass before sampling, without pinning its pose to the output.
+        source = add("refLatent", "VAEEncode", pixels=image, vae=vae)
+        def patch(node, latent):
+            return add(node + "Face", "Krea2EditModelPatch", model=model, source_latent=source,
+                       source_image=image, vae=vae, target_latent=latent, fit_mode="fit",
+                       ref_position="beside (right of target)", ref_boost=face["ref_boost"])
+    else:
+        # ReID was trained with isolated reference attention. Cache keys and values at t=0.
+        patched = add("reid", "Krea2OstrisEditModelPatch", model=model, kv_cache=True)
+        def patch(node, latent):
+            return patched
+    return positive, negative, patch
+
+
 def build(p, token, source, adapters):
     w,h=map(int,p["size"].split("x"))
     graph={}
@@ -524,7 +614,15 @@ def build(p, token, source, adapters):
     dirs = model_dirs()
     spec = p.get("upscale") or p.get("hires")
     edit = p.get("moss_edit")
+    face = p.get("krea_face")
+    portrait = p.get("moss_face")
+    if portrait and (face or edit):
+        raise ValueError("Выберите только один режим референсов.")
+    if portrait:
+        portrait_file = moss_face_adapter(arch, portrait["adapter"])
     edit_lora = moss_edit_adapter(arch) if edit else None
+    if face:
+        edit_lora = krea_face_adapter(arch, face["adapter"])
     width, height = registry.output_size(arch, w, h, spec)
     if p.get("controls") and not profile["features"]["control"]:
         raise ValueError(f"Обычный ControlNet SDXL / SD 1.5 несовместим с {profile['label']}.")
@@ -540,9 +638,9 @@ def build(p, token, source, adapters):
         vae=add("vae","VAELoader",vae_name=p["vae"])
         if "shift" in profile["defaults"] and p["shift"] != profile["defaults"]["shift"]:
             model=add("shift","ModelSamplingAuraFlow",model=model,shift=p["shift"])
-        if edit:
+        if edit_lora:
             model=add("editLora","LoraLoaderModelOnly",model=model,lora_name=edit_lora,
-                      strength_model=edit["weight"])
+                      strength_model=(face or edit)["weight"])
         if profile["slg"]:
             model=add("slg","SkipLayerGuidanceDiTSimple",model=model,double_layers="",
                       single_layers=profile["slg"],start_percent=0.,end_percent=1. if edit else .5)
@@ -562,7 +660,13 @@ def build(p, token, source, adapters):
         model=add(node,"LoraLoader",model=model,clip=clip,lora_name=filename,
                   strength_model=weight,strength_clip=weight)
         clip=[node,1]
-    if edit:
+    if portrait:
+        image = add("ref0", "LoadImage", image=f"{token}_ref0.png")
+        model = add("mossFace", "GenesectMossRefFast", model=model, vae=vae, image=image,
+                    adapter=portrait_file, strength=portrait["weight"])
+    if face:
+        positive, negative, patch_face = krea_face_graph(add, token, p, model, clip, vae)
+    elif edit:
         # ComfyUI's Autogrow sockets are flattened in the API graph.
         conditioning = dict(clip=clip, vae=vae, edit_format="Moss-Image-Edit", image_strength=1.)
         instructions = []
@@ -583,7 +687,7 @@ def build(p, token, source, adapters):
     loaded_controls = {}
     def sample(node,latent,steps,denoise):
         pos,neg = positive,negative
-        stage_model = model
+        stage_model = patch_face(node, latent) if face else model
         stage = "first" if node=="sample" else "hires"
         for i,control in enumerate(p.get("controls",[])):
             if not control[stage]:
@@ -610,7 +714,8 @@ def build(p, token, source, adapters):
                    sampler_name=p["sampler"],scheduler=p["scheduler"],
                    latent_image=latent,denoise=denoise)
     if source is None:
-        latent=sample("sample",add("empty",profile["latent"],width=w,height=h,batch_size=1),p["steps"],1.)
+        empty = "EmptySD3LatentImage" if face and face["adapter"] == "identity_v2" else profile["latent"]
+        latent=sample("sample",add("empty",empty,width=w,height=h,batch_size=1),p["steps"],1.)
     elif source.endswith(".latent"):
         latent=add("input","LoadLatent",latent=source)
     else:
@@ -706,7 +811,7 @@ def render(p, progress, *, original=None, saved=None, latent_only=False, decode_
     ws=job=None
     inputs=[]
     try:
-        for i, ref in enumerate(p.get("moss_edit", {}).get("images", [])):
+        for i, ref in enumerate(reference_images(p)):
             path = HOME/"input"/f"{token}_ref{i}.png"
             with path.open("xb") as file:
                 inputs.append(path)

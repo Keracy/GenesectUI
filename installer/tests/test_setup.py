@@ -406,6 +406,12 @@ class InstallerTest(unittest.TestCase):
 
         payload = set(build.application())
         self.assertIn("desktop/dist/genesect_contracts.py", payload)
+        self.assertIn("desktop/dist/genesect_nodes/moss_ref_fast.py", payload)
+        for directory in ("comfyui-krea2edit", "ComfyUI-Krea2-Ostris-Edit"):
+            for name in ("__init__.py", "LICENSE.txt"):
+                self.assertIn(f"desktop/dist/genesect_nodes/{directory}/{name}", payload)
+        self.assertIn("desktop/dist/genesect_nodes/ComfyUI-Krea2-Ostris-Edit/nodes.py", payload)
+        self.assertIn("desktop/dist/genesect_nodes/comfyui-krea2edit/pyproject.toml", payload)
         modules = (build.ROOT / "desktop/genesect/editor").glob("*.js")
         for module in modules:
             self.assertIn("desktop/dist/genesect/editor/" + module.name, payload)

@@ -9,8 +9,12 @@ export function mountTagger(ui) {
       preview = $('tagImage');
     const groups = $('tagGroups'),
       status = $('tagStatus'),
+      models = $('tagModels'),
+      clear = $('tagClear'),
       create = $('tagCreate'),
       retry = $('tagRetry');
+    const emptyStatus = status.textContent,
+      emptyModels = models.textContent;
     const categories = [
       ['general', 'Общие'],
       ['artists', 'Похожие художники · Kaloscope'],
@@ -22,7 +26,7 @@ export function mountTagger(ui) {
     ];
     let current = null,
       url = '',
-      busy = false;
+      request = null;
     const controls = [$('tagChoose'), $('tagGallery'), drop, retry];
     function selected() {
       const tags = [...groups.querySelectorAll('.tagChip[aria-pressed=true]')];
@@ -35,7 +39,7 @@ export function mountTagger(ui) {
         : groups.childElementCount
           ? 'Выберите теги'
           : '';
-      create.disabled = $('tagGenerate').disabled = !count || busy;
+      create.disabled = $('tagGenerate').disabled = !count || !!request;
     }
     function updateGroup(group) {
       const all = group.querySelector('.tagGroupHead button');
@@ -90,32 +94,64 @@ export function mountTagger(ui) {
       status.textContent = text;
       status.classList.toggle('problem', error);
     }
-    async function analyze(file) {
-      if (!file || busy) return;
-      if (!file.size || file.size > 32 * 1024 * 1024 || !/^image\/(jpeg|png|webp|bmp)$/i.test(file.type)) {
-        message('Выберите PNG, JPEG, WebP или BMP до 32 МБ.', true);
-        return;
-      }
-      busy = true;
-      controls.forEach((b) => (b.disabled = true));
-      retry.hidden = true;
-      groups.replaceChildren();
+    function setRequest(controller) {
+      request = controller;
+      controls.forEach((b) => (b.disabled = !!request));
+      status.classList.toggle('loading', !!request);
+      clear.hidden = !current && !request;
       update();
+    }
+    function resetImage() {
       if (url) URL.revokeObjectURL(url);
-      current = file;
-      url = URL.createObjectURL(file);
-      preview.src = url;
+      url = '';
+      current = null;
+      preview.removeAttribute('src');
       preview.hidden = true;
       $('tagEmpty').hidden = false;
       $('tagDimensions').textContent = '';
-      message('Распознаю теги и стили…');
-      status.classList.add('loading');
+      models.textContent = emptyModels;
+      groups.replaceChildren();
+      retry.hidden = true;
+      $('tagResults').scrollTop = 0;
+    }
+    clear.onclick = () => {
+      request?.abort();
+      resetImage();
+      choices.replaceChildren();
+      form.reset();
+      message(emptyStatus);
+      setRequest(null);
+      drop.focus({ preventScroll: true });
+    };
+    async function analyze(file) {
+      if (!file || request) return;
+      const controller = new AbortController();
+      const { signal } = controller;
+      setRequest(controller);
       try {
+        if (typeof file === 'string') {
+          message('Открываю изображение из галереи…');
+          const image = await fetch(file, { signal });
+          if (!image.ok) throw Error('Не удалось открыть изображение из галереи.');
+          file = await image.blob();
+          if (signal.aborted) return;
+        }
+        if (!file.size || file.size > 32 * 1024 * 1024 || !/^image\/(jpeg|png|webp|bmp)$/i.test(file.type)) {
+          message('Выберите PNG, JPEG, WebP или BMP до 32 МБ.', true);
+          return;
+        }
+        resetImage();
+        current = file;
+        url = URL.createObjectURL(file);
+        preview.src = url;
+        message('Распознаю теги и стили…');
+        update();
         try {
           await preview.decode();
         } catch {
           throw Error('Не удалось прочитать изображение.');
         }
+        if (signal.aborted) return;
         preview.hidden = false;
         $('tagEmpty').hidden = true;
         $('tagDimensions').textContent = preview.naturalWidth + ' × ' + preview.naturalHeight;
@@ -123,10 +159,12 @@ export function mountTagger(ui) {
           method: 'POST',
           headers: { 'X-Session': ui.token },
           body: file,
+          signal,
         });
         const result = await response.json();
+        if (signal.aborted) return;
         if (!response.ok) throw Error(result.message);
-        if (result.models) $('tagModels').textContent = result.models.join(' · ');
+        if (result.models) models.textContent = result.models.join(' · ');
         for (const [kind, title] of categories) {
           if (result.groups[kind]?.length) renderGroup(kind, title, result.groups[kind]);
         }
@@ -136,28 +174,16 @@ export function mountTagger(ui) {
           !!result.errors.length
         );
       } catch (error) {
+        if (signal.aborted) return;
         message(error.message, true);
-        retry.hidden = false;
+        retry.hidden = current !== file;
       } finally {
-        status.classList.remove('loading');
-        busy = false;
-        controls.forEach((b) => (b.disabled = false));
-        update();
-        $('tagResults').scrollTop = 0;
+        if (!signal.aborted) setRequest(null);
       }
-    }
-    function galleryImage(src) {
-      fetch(src)
-        .then((r) => {
-          if (!r.ok) throw Error('Не удалось открыть изображение из галереи.');
-          return r.blob();
-        })
-        .then(analyze)
-        .catch((error) => message(error.message, true));
     }
     $('tagClose').onclick = () => page.close();
     $('tagChoose').onclick = drop.onclick = () => input.click();
-    $('tagGallery').onclick = () => cardDeck.pickCover(galleryImage, 'Изображение для теггера');
+    $('tagGallery').onclick = () => cardDeck.pickCover(analyze, 'Изображение для теггера');
     input.onchange = () => {
       const file = input.files[0];
       input.value = '';
@@ -166,7 +192,7 @@ export function mountTagger(ui) {
     retry.onclick = () => analyze(current);
     page.ondragover = (e) => {
       e.preventDefault();
-      if (!busy) drop.classList.add('over');
+      if (!request) drop.classList.add('over');
     };
     page.ondragleave = (e) => {
       if (!page.contains(e.relatedTarget)) drop.classList.remove('over');
@@ -186,7 +212,7 @@ export function mountTagger(ui) {
     };
     create.onclick = () => {
       const tags = selected();
-      if (busy || !tags.length) return;
+      if (request || !tags.length) return;
       const count = tags.reduce(
         (n, tag) => n + Number(tag.match(/^([1-9])(?:girls?|boys?|others?)$/)?.[1] || 0),
         0
@@ -258,7 +284,7 @@ export function mountTagger(ui) {
     };
     $('tagGenerate').onclick = () => {
       const tags = selected();
-      if (busy || !tags.length) return;
+      if (request || !tags.length) return;
       form.reset();
       positive.value = tags.join(', ');
       choices.replaceChildren(...Array.from(groups.children, (group) => group.cloneNode(true)));
@@ -283,7 +309,7 @@ export function mountTagger(ui) {
       dialog.close();
       page.close();
       syncShell();
-      ui.host.createGeneration(draft);
+      ui.host.createGeneration({ fromTagger: draft });
     };
   })();
 }

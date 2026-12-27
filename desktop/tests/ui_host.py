@@ -18,6 +18,9 @@ comfy = api.comfy
 finish_render = threading.Event()
 MOSS = "moss_sft.safetensors"
 ANIMA = "anima-turbo.safetensors"
+KREA = "krea2_turbo.safetensors"
+KREA_PARTS = {kind: [Path(comfy.registry.FILES[ids[0]]["path"]).name]
+              for kind, ids in comfy.registry.PACKS["krea2"].items() if kind != "checkpoint"}
 ANIMA_PARTS = {kind: [Path(comfy.registry.FILES[ids[0]]["path"]).name]
                for kind, ids in comfy.registry.PACKS["anima"].items() if kind != "checkpoint"}
 PATCHES = ["anima-lllite-depth-1.safetensors", "anima-lllite-pose-1.safetensors"]
@@ -51,9 +54,18 @@ def engine_info():
     model = comfy.describe_model(comfy.DEFAULT, comfy.model_dirs())
     moss = comfy.describe_model(MOSS, comfy.model_dirs())
     anima = comfy.describe_model(ANIMA, comfy.model_dirs())
-    return dict(checkpoints=[comfy.DEFAULT, MOSS, ANIMA], profiles={comfy.DEFAULT: dict(model, components={}),
-                ANIMA: dict(anima, components=ANIMA_PARTS),
-                MOSS: dict(moss, components=COMPONENTS)},
+    krea = comfy.describe_model(KREA, comfy.model_dirs())
+    profiles = {
+        comfy.DEFAULT: dict(model, components={}),
+        MOSS: dict(moss, components=COMPONENTS),
+        "Portrait-v10.safetensors": dict(krea, components=KREA_PARTS),
+        ANIMA: dict(anima, components=ANIMA_PARTS),
+        "other.ckpt": dict(model, architecture="unknown", confidence="fallback", components={}),
+        KREA: dict(krea, components=KREA_PARTS),
+        "portrait-v2.safetensors": dict(krea, components=KREA_PARTS),
+        "landscape.safetensors": dict(model, architecture="sdxl", prompt_profile="sdxl", components={}),
+    }
+    return dict(checkpoints=list(profiles), profiles=profiles,
                 prompts=comfy.registry.PROMPTS, device="test", port=0,
                 samplers=[comfy.DEFAULT_SAMPLER, "euler", "er_sde"], schedulers=["normal", "simple"], methods=comfy.METHODS)
 
@@ -71,9 +83,8 @@ def prepare_photo(method, raw):
 
 def render(payload, progress, **kwargs):
     progress.update(pass_id="fixture-pass", step=3, total_steps=20)
-    if "moss_edit" in payload:
-        for ref in payload["moss_edit"]["images"]:
-            assert payload["_references"][ref["source"]].startswith(b"\x89PNG")
+    for ref in comfy.reference_images(payload):
+        assert payload["_references"][ref["source"]].startswith(b"\x89PNG")
     if not finish_render.wait(15):
         raise TimeoutError("Test did not release the renderer")
     if progress.get("finishing") == "fixture-pass":
@@ -100,21 +111,34 @@ def main(root):
     comfy.PORT = 0
     comfy.info = engine_info
     comfy.render = render
-    comfy.api = lambda path, body, timeout: {"accepted": path == "/genesect/finish" and body == {"pass_id": "fixture-pass"}}
+    def fixture_api(path, body=None, timeout=8):
+        if path == "/object_info/GenesectMossRefFast":
+            return {"GenesectMossRefFast": {"input": {"required": dict.fromkeys(
+                ("model", "image", "vae", "adapter", "strength"))}}}
+        if path.startswith("/object_info/"):
+            return {path.split("/")[-1]: {"input": {"optional": dict.fromkeys(("ref_position", "image", "kv_cache", "image1"))}}}
+        return {"accepted": path == "/genesect/finish" and body == {"pass_id": "fixture-pass"}}
+    comfy.api = fixture_api
     comfy.CHECKPOINT_DIR.mkdir(parents=True)
     header = json.dumps({"shared_block_modulation.weight": {}, "layers.0.proj.ffn_up_gate.weight": {}}).encode()
     (comfy.CHECKPOINT_DIR / MOSS).write_bytes(len(header).to_bytes(8, "little") + header)
     header = json.dumps({"blocks.0.mlp.layer1.weight": {}, "llm_adapter.blocks.0.cross_attn.q_proj.weight": {}}).encode()
     (comfy.CHECKPOINT_DIR / ANIMA).write_bytes(len(header).to_bytes(8, "little") + header)
+    header = json.dumps({"txtfusion.projector.weight": {}, "first.weight": {}}).encode()
+    (comfy.CHECKPOINT_DIR / KREA).write_bytes(len(header).to_bytes(8, "little") + header)
     comfy.choices = lambda node, field: {
         "KSampler": [comfy.DEFAULT_SAMPLER, "euler", "er_sde"],
         "LoraLoader": ["ink_sdxl.safetensors", "line_anima.safetensors"],
-        "CLIPLoader": COMPONENTS["text_encoder"] + ANIMA_PARTS["text_encoder"],
-        "VAELoader": COMPONENTS["vae"] + ANIMA_PARTS["vae"], "LoraLoaderModelOnly": [comfy.registry.MOSS_EDIT],
+        "CLIPLoader": COMPONENTS["text_encoder"] + ANIMA_PARTS["text_encoder"] + KREA_PARTS["text_encoder"],
+        "VAELoader": COMPONENTS["vae"] + ANIMA_PARTS["vae"],
+        "LoraLoaderModelOnly": [comfy.registry.MOSS_EDIT, comfy.registry.MOSS_FACE["path"],
+                                *(v["path"] for v in comfy.registry.KREA_FACE.values())],
         "ModelPatchLoader": PATCHES + ["unrelated.safetensors"],
         "ControlNetLoader": ["xinsir-union-sdxl-promax.safetensors", "xinsir-openpose-sdxl.safetensors"],
     }.get(node, [])
     comfy.moss_edit_status = lambda: "installed"
+    comfy.moss_face_status = lambda: "installed"
+    comfy.krea_face_status = lambda adapter: "installed"
     api.prepare_control = prepare_photo
     api.MODEL_CATALOG = api.Catalog(root / "models", loras=comfy.LORA_DIR,
                                     checkpoints=comfy.CHECKPOINT_DIR, upscalers=comfy.UPSCALER_DIR)

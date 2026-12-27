@@ -45,6 +45,7 @@ def application():
             raise ValueError('Ресурс изменён после сборки: ' + name)
         if (path in ('desktop/dist/ReleaseSignature.exe', 'desktop/dist/update.json', 'desktop/dist/genesect/styles.json', 'desktop/dist/catalog.json')
                 or path == 'desktop/dist/genesect_nodes.yaml'
+                or re.fullmatch(r'genesect_nodes/(comfyui-krea2edit|ComfyUI-Krea2-Ostris-Edit)/(LICENSE\.txt|pyproject\.toml)', name)
                 or re.fullmatch(r'desktop/dist/genesect/styles/[a-z0-9-]+\.webp', path)
                 or path.startswith('desktop/dist/genesect_') and path.endswith('.py')
                 or path.startswith('desktop/dist/genesect/') and path.endswith(('.html','.js','.css','.svg'))):

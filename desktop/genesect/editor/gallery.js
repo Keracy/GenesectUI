@@ -327,12 +327,12 @@ export function mountGallery(ui) {
       btn.className = 'starred';
       btn.setAttribute('aria-pressed', String(picture.favorite));
     } else if (action === 'trash' || action === 'erase') btn.className = 'danger';
-    btn.onclick = () =>
-      action === 'video'
-        ? ui.videoUI.fromPicture(picture)
-        : ['repeat', 'lab'].includes(action)
-          ? loadRecipe(picture, action === 'lab')
-          : changePicture(picture, action, btn);
+    btn.onclick = () => {
+      if (action === 'reference') return ui.saveReference(picture);
+      if (action === 'video') return ui.videoUI.fromPicture(picture);
+      if (['repeat', 'lab'].includes(action)) return loadRecipe(picture, action === 'lab');
+      return changePicture(picture, action, btn);
+    };
     return btn;
   }
   function pictureActions(picture, compact) {
@@ -365,6 +365,9 @@ export function mountGallery(ui) {
       upscale.append(ui.host.icon('expand'), label);
       upscale.onclick = () => openUpscale(picture, 'detail');
       buttons.splice(2, 0, pictureButton('film', 'В видео', 'video', picture, false), upscale);
+      const reference = pictureButton('reference', 'В референсы', 'reference', picture, false);
+      reference.setAttribute('aria-haspopup', 'dialog');
+      buttons.splice(4, 0, reference);
     }
     return buttons;
   }
@@ -945,6 +948,18 @@ export function mountGallery(ui) {
         ['Сцена', s.scene],
         ['Окружение', s.environment],
       ]);
+      const face = s.krea_face || s.moss_face;
+      if (face)
+        group('Референс лица', [
+          [
+            'Адаптер',
+            { identity_v2: 'Identity Edit V2 · R64', reid: 'Krea 2 ReID', ref_fast_v2: 'MOSS Ref Fast V2' }[
+              face.adapter
+            ],
+          ],
+          ['Вес адаптера', face.weight],
+          ['Сходство', face.ref_boost],
+        ]);
       const u = s.upscale;
       if (u)
         group('Upscale', [

@@ -119,6 +119,9 @@ export function mountWorkspace(ui) {
   }
   const host = parent.connect(window, {
     async action(id, mode) {
+      if ($('referenceDialog').open && !$('libraryPanel').open) {
+        if (!(await closeLibraryForNavigation())) return;
+      }
       if ($('upscaleDialog').open) {
         if (galleryUI.upscaleSending) return;
         $('upscaleDialog').close();
@@ -244,7 +247,7 @@ export function mountWorkspace(ui) {
         cardDeck.reloadShelf();
       }
     },
-    overlayOpen: () => $('libraryPanel').open || $('taggerPage').open,
+    overlayOpen: () => $('libraryPanel').open || $('referenceDialog').open || $('taggerPage').open,
     deactivate() {
       if ($('engineDialog').open) parent.showSettingsUpdates($('engineUpdates'), false);
       ++ui.taskRevision;
@@ -263,6 +266,7 @@ export function mountWorkspace(ui) {
     // so focus returns through its owners before the new sidebar action runs.
     const windows = [
       $('cnViewer'),
+      $('referenceDialog'),
       $('cropDialog'),
       $('cardDialog'),
       $('setSave'),
@@ -476,6 +480,7 @@ export function mountWorkspace(ui) {
   </div>
   <div id="previewActions">
    <button id="frameUpscale" type="button" aria-haspopup="dialog" data-glyph="expand">Upscale</button>
+   <button id="frameReference" type="button" aria-haspopup="dialog" aria-label="В референсы" title="В референсы"><svg aria-hidden="true"><use href="#icon-reference"/></svg><span>В референсы</span></button>
    <button id="frameGallery" type="button" aria-haspopup="dialog" aria-label="Посмотреть в галерее" title="Посмотреть в галерее" data-glyph="gallery"><span>Посмотреть в галерее</span></button>
    <button id="frameTrash" data-glyph="trash" title="Переместить кадр в корзину (Delete)" aria-keyshortcuts="Delete"></button>
   </div>
@@ -491,7 +496,7 @@ export function mountWorkspace(ui) {
    <p id="previewPrompt" role="status"></p>
   </div>
  </section>
- <div id="studioStrip" hidden></div>`,
+ <div id="studioStrip" hidden><div id="stripTrack"></div></div>`,
     document.querySelector('main')
   );
   $('settings').before(stage);
@@ -560,6 +565,10 @@ export function mountWorkspace(ui) {
   };
   $('emptyGallery').onclick = () => openGallery();
   $('frameUpscale').onclick = () => openUpscale(frameList[frameIndex]);
+  $('frameReference').onclick = () => {
+    const frame = frameList[frameIndex];
+    if (frame) cardDeck.saveReference(frame);
+  };
   $('frameGallery').onclick = () => openGallery('all', false, frameKey(frameList[frameIndex]));
   $('frameTrash').onclick = () => {
     const frame = frameList[frameIndex];
@@ -795,6 +804,58 @@ export function mountWorkspace(ui) {
     refreshStage();
   }
   $('followLive').onclick = followGeneration;
+  const strip = $('studioStrip');
+  const track = $('stripTrack');
+  strip.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || strip.scrollWidth <= strip.clientWidth)
+        return;
+      e.preventDefault();
+      let distance = e.deltaY;
+      if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) distance *= 16;
+      if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) distance *= strip.clientWidth;
+      strip.scrollLeft += distance;
+    },
+    { passive: false }
+  );
+  strip.addEventListener('scroll', () => renderStrip());
+  new ResizeObserver(() => renderStrip(true)).observe(strip);
+  function stripTile(index) {
+    const tile = document.createElement('button');
+    tile.dataset.index = index;
+    tile.dataset.key = frameKey(frameList[index]);
+    tile.style.setProperty('--index', index);
+    const thumb = new Image();
+    thumb.alt = 'Кадр ' + (index + 1);
+    setThumbnail(thumb, frameList[index]);
+    const label = document.createElement('span');
+    label.textContent = index + 1;
+    tile.append(thumb, label);
+    tile.onclick = () => selectFrame(index, true);
+    return tile;
+  }
+  function renderStrip(center = false) {
+    const count = frameList.length;
+    const width = strip.clientWidth;
+    if (!count || !width) return;
+    // Keep the full scroll range, but load only visible thumbnails and a small buffer.
+    const step = track.getBoundingClientRect().width / count;
+    if (center) strip.scrollLeft = track.offsetLeft + (frameIndex + 0.5) * step - width / 2;
+    const left = strip.scrollLeft - track.offsetLeft;
+    const first = Math.max(0, Math.floor(left / step) - 2);
+    const end = Math.min(count, Math.ceil((left + width) / step) + 2);
+    for (const tile of [...track.children]) {
+      const i = Number(tile.dataset.index);
+      if (i < first || i >= end || tile.dataset.key !== frameKey(frameList[i])) tile.remove();
+    }
+    for (let i = first; i < end; i++) {
+      let tile = track.children[i - first];
+      if (Number(tile?.dataset.index) !== i) tile = track.insertBefore(stripTile(i), tile || null);
+      const current = String(i === frameIndex);
+      if (tile.getAttribute('aria-current') !== current) tile.setAttribute('aria-current', current);
+    }
+  }
   function selectFrame(index, manual = false) {
     const p = frameList[index];
     if (manual && p) following = !liveFrame && index === frameList.length - 1;
@@ -803,12 +864,11 @@ export function mountWorkspace(ui) {
       $(id).hidden = !p;
     $('stageEmpty').hidden = !!p;
     $('stageTitle').textContent = p ? 'Кадр ' + (index + 1) + ' из ' + frameList.length : 'Предпросмотр';
-    const strip = $('studioStrip');
     const img = $('studioImage');
     if (!p) {
       details.hidePopover();
       frameCamera.zoomTo(1);
-      strip.replaceChildren();
+      track.replaceChildren();
       img.removeAttribute('src');
       updateLiveView();
       return;
@@ -829,35 +889,15 @@ export function mountWorkspace(ui) {
       img.src = src;
     }
     if (details.matches(':popover-open') && infoKey !== frameKey(p)) showInfo(p);
-    // Only mount neighbouring frames. A tab can contain thousands of full-resolution PNGs.
-    const first = Math.max(0, Math.min(index - 4, frameList.length - 9));
-    const cached = new Map([...strip.children].map((b) => [b.dataset.key, b]));
-    const tiles = [];
-    for (let i = first; i < Math.min(first + 9, frameList.length); i++) {
-      const key = frameKey(frameList[i]);
-      const b = cached.get(key) || document.createElement('button');
-      if (!b.dataset.key) {
-        b.dataset.key = key;
-        const thumb = new Image();
-        setThumbnail(thumb, frameList[i]);
-        b.append(thumb, document.createElement('span'));
-      }
-      b.firstChild.alt = 'Кадр ' + (i + 1);
-      b.lastChild.textContent = i + 1;
-      b.setAttribute('aria-current', String(i === index));
-      b.onclick = () => selectFrame(i, true);
-      tiles.push(b);
-    }
-    strip.replaceChildren(...tiles);
-    const marked = strip.querySelector('[aria-current=true]');
-    strip.scrollLeft = marked.offsetLeft - (strip.clientWidth - marked.clientWidth) / 2;
+    track.style.setProperty('--count', frameList.length);
+    renderStrip(true);
   }
   $('stageBack').onclick = () =>
     selectFrame(liveFrame && following ? frameList.length - 1 : frameIndex - 1, true);
   $('stageNext').onclick = () =>
     frameIndex === frameList.length - 1 ? followGeneration() : selectFrame(frameIndex + 1, true);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && details.matches(':popover-open')) return;
+    if (e.key === 'Escape' && document.querySelector(':popover-open')) return;
     if (document.querySelector('dialog[open]') || e.target.matches('input,textarea,select,[contenteditable]'))
       return;
     if (e.key === 'Escape') {
@@ -1085,7 +1125,7 @@ export function mountWorkspace(ui) {
     if (
       e.key === 'Escape' &&
       document.body.classList.contains('dockedSettings') &&
-      !document.querySelector('dialog[open]')
+      !document.querySelector('dialog[open],:popover-open')
     ) {
       dockSettings(false);
       toggle.focus({ preventScroll: true });
@@ -1101,10 +1141,6 @@ export function mountWorkspace(ui) {
   document.addEventListener('pointerdown', dismissDock);
   document.addEventListener('focusin', dismissDock);
   for (const [selector, hint] of [
-    [
-      '#guidance,#plainGuidance,#labGuidance',
-      'Насколько сильно промпт влияет на кадр. Для первого запуска оставьте значение модели.',
-    ],
     [
       '#denoise,#plainDenoise,#labDenoise,#upscale-denoise',
       'Сила перерисовки. Например, при 0,25 обычно сохраняется больше деталей исходника, чем при 0,7.',
@@ -1202,7 +1238,7 @@ export function mountWorkspace(ui) {
       simpleOrigin: ui.simpleOrigin,
       promptDrafts: structuredClone(ui.promptDrafts),
       promptCards: cardDeck.promptCards.snapshot(),
-      mossEdit: ui.references.snapshot(),
+      ...ui.references.snapshot(),
       fields: Object.fromEntries([...generationFields, ...tabText].map((id) => [id, fieldValue($(id))])),
       loras: Object.fromEntries(
         [plainLoras, plainHiresLoras, labHiresLoras].map((panel) => [panel.id, readLoras(panel)])
@@ -1216,6 +1252,11 @@ export function mountWorkspace(ui) {
     };
   }
   async function restoreTab(draft) {
+    if (draft?.fromReference) {
+      ui.fillReference(draft.fromReference);
+      touched = true;
+      return;
+    }
     if (draft?.fromTagger) {
       // Apply the transfer after the normal defaults, including the project's LoRA choices.
       const { prompt, negative, size } = draft.fromTagger;
@@ -1246,7 +1287,7 @@ export function mountWorkspace(ui) {
     if (origin !== null && !draft.separateBase) enterSimple(origin);
     else setPlainView(origin);
     cardDeck.promptCards.restore(draft.promptCards);
-    ui.references.restore(draft.mossEdit);
+    ui.references.restore(draft.mossEdit, draft.kreaFace, draft.mossFace, draft.mossMode);
     for (const panel of [plainLoras, plainHiresLoras, labHiresLoras])
       initLoras(panel, draft.loras[panel.id] || []);
     $('labRows').replaceChildren();
@@ -1262,6 +1303,11 @@ export function mountWorkspace(ui) {
     for (const name of ['plain', 'lab']) {
       const ref = draft.refs[name];
       if (!ref) continue;
+      if (name === 'plain') {
+        ui.showPlainSource(ref.picture, ref.label);
+        $('plainRef').hidden = ref.hidden;
+        continue;
+      }
       sourceFrames[name] = ref.picture;
       $(name + 'Ref').hidden = $(name + 'Thumb').hidden = ref.hidden;
       $(name + 'Thumb').src = pictureUrl(ref.picture);
@@ -1281,6 +1327,7 @@ export function mountWorkspace(ui) {
     markChanges();
   }
   function syncLayout() {
+    $('showHints').checked = parent.readPref('showHints', true);
     sizePanels();
     for (const [key, height] of host.blockHeights) {
       if (height === null) savedHeights.delete(key);
@@ -1312,6 +1359,7 @@ export function mountWorkspace(ui) {
   const sharedDetails = new Map();
   // Keep presentation preferences and the other generation modes independent.
   const uiFields = [
+    'showHints',
     'labColumns',
     'upscale-scale',
     'upscale-denoise',
@@ -1506,6 +1554,7 @@ export function mountWorkspace(ui) {
   document.addEventListener(
     'click',
     (e) => {
+      if (e.target.closest('.hintButton,.hintPopup')) return;
       const owner = e.target.closest(
         '#labOptions,#labAdd,#labRows,#globalLoras,#hiresLoras,#plainLoras,#plainHiresLoras,#labHiresLoras'
       );

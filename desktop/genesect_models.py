@@ -611,6 +611,23 @@ class Catalog:
                     self.state.update(phase="stopping")
                     self.stop.set()
                 return self.state.copy()
+        if action == "install-krea-face":
+            import genesect_profiles as registry
+            adapter = data.get("adapter")
+            if not isinstance(adapter, str) or adapter not in registry.KREA_FACE:
+                raise ValueError("Выберите адаптер лица Krea 2.")
+            item = registry.KREA_FACE[adapter]
+            target = self.checkpoints.parent / "References" / item["path"]
+            if target.exists():
+                raise ValueError("Адаптер уже существует. Проверьте папку References/Krea2.")
+            return self.start_install([(target, item)])
+        if action == "install-moss-face":
+            import genesect_profiles as registry
+            item = registry.MOSS_FACE
+            target = self.checkpoints.parent / "References" / item["path"]
+            if target.exists():
+                raise ValueError("MOSS Ref Fast V2 уже существует. Проверьте папку References/MOSS-Image.")
+            return self.start_install([(target, item)])
         if action == "install-moss-edit":
             import genesect_profiles as registry
             target = self.checkpoints.parent / "References" / registry.MOSS_EDIT
@@ -758,6 +775,24 @@ class Catalog:
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             raise FileExistsError()
+        # Keep each adapter's notices next to its weights, even on a resumed install.
+        for name, digest in item.get("licenses", {}).items():
+            if self.stop.is_set():
+                return
+            path = target.with_name(name)
+            if path.is_symlink():
+                raise ValueError("Проверьте папку лицензий адаптера.")
+            if path.exists():
+                with path.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                        raise ValueError(f"Проверьте файл {name} в папке адаптера.")
+                continue
+            with connect("hf", item["url"].rsplit("/", 1)[0] + "/" + name, None) as response:
+                raw = response.read(1024**2)
+            if hashlib.sha256(raw).hexdigest() != digest:
+                raise ValueError(f"Не удалось проверить файл {name} для адаптера.")
+            with path.open("xb") as stream:
+                stream.write(raw)
         size = item["size"]
         partial = target.with_name(target.name + ".genesect-pack.part")
         log = partial.with_suffix(".ranges")

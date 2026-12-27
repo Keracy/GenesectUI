@@ -151,6 +151,93 @@ class ImageProfileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ControlNet"):
                 comfy.build(dict(data,controls=[{"model":"test"}]), "test", None, {})
 
+    def test_krea_face_graphs_use_one_portrait_and_preserve_the_prompt(self):
+        self.enable("krea2")
+        model = self.model("krea2_turbo", KREA)
+        ref = dict(source="c"*64, role="identity")
+        saved, _ = app.control_dirs()
+        saved.mkdir(parents=True)
+        (saved / (ref["source"] + ".png")).write_bytes(b"photo")
+        request = dict(checkpoint=model.name, prompt="at the pier", w=832, h=1024, mode="hires",
+                       scale=1.5, denoise=.4)
+        files = [item["path"].replace("/", "\\") for item in profiles.KREA_FACE.values()]
+        self.loaders["LoraLoaderModelOnly"] = files
+        self.loaders["LoraLoader"] = files + ["krea2_style.safetensors"]
+        self.assertEqual(list(comfy.catalog().values()), ["krea2_style.safetensors"])
+        def node_info(path):
+            return {path.split("/")[-1]: {"input": {"optional": dict.fromkeys(("ref_position", "image", "image1")),
+                                                     "required": {"kv_cache": []}}}}
+        for key, filename in zip(profiles.KREA_FACE, files):
+            face = dict(adapter=key, images=[ref], weight=.95)
+            if key == "identity_v2":
+                face["ref_boost"] = 2.5
+            with self.subTest(key=key), patch.object(comfy, "api", side_effect=node_info), \
+                    patch.object(comfy, "krea_face_status", return_value="installed"):
+                job = app.prepare_job("/manual/start", dict(request, krea_face=face))
+                data = job["data"]
+                self.assertEqual(json.loads(job["raw"])["options"]["krea_face"], face)
+                self.assertEqual(comfy.reference_images(data["options"]), [ref])
+                payload = {**data["options"], **data["images"][0], "loras":[dict(id="style", weight=.7)]}
+                graph, _ = comfy.build(payload, "test", None, {"style":"krea2_style.safetensors"})
+                self.assertEqual(graph["editLora"]["inputs"]["lora_name"], filename)
+                self.assertEqual(graph["editLora"]["inputs"]["strength_model"], .95)
+                self.assertEqual(graph["lora0"]["inputs"]["model"], ["editLora", 0])
+                self.assertEqual(graph["ref0"]["inputs"]["image"], "test_ref0.png")
+                self.assertNotIn("ref1", graph)
+                self.assertEqual(graph["sample"]["inputs"]["latent_image"], ["empty",0])
+                self.assertEqual(graph["sample"]["inputs"]["positive"], ["pos",0])
+                self.assertEqual(graph["refine"]["inputs"]["negative"], ["neg",0])
+                for name, prompt in (("pos","at the pier"), ("neg","")):
+                    if key == "identity_v2":
+                        self.assertEqual(graph[name]["class_type"], "Krea2EditGroundedEncode")
+                        self.assertEqual(graph[name]["inputs"]["prompt"], prompt)
+                        self.assertEqual(graph[name]["inputs"]["image"], ["refSize0",0])
+                    else:
+                        self.assertEqual(graph[name]["inputs"]["reference_latents_method"], "index_timestep_zero")
+                        self.assertEqual(graph[name+"Encode"]["inputs"]["image1"], ["refSize0",0])
+                        self.assertEqual(graph[name+"Encode"]["inputs"]["prompt"], prompt)
+                if key == "identity_v2":
+                    self.assertEqual(graph["empty"]["class_type"], "EmptySD3LatentImage")
+                    for stage in ("sample", "refine"):
+                        patch_inputs = graph[stage+"Face"]["inputs"]
+                        self.assertEqual(patch_inputs["ref_position"], "beside (right of target)")
+                        self.assertEqual(patch_inputs["ref_boost"], 2.5)
+                        self.assertEqual(patch_inputs["target_latent"], graph[stage]["inputs"]["latent_image"])
+                        self.assertEqual(patch_inputs["source_image"], ["refSize0",0])
+                        self.assertEqual(graph[stage]["inputs"]["model"], [stage+"Face",0])
+                else:
+                    self.assertEqual(graph["refSize0"]["inputs"]["megapixels"], .140625)
+                    self.assertIs(graph["reid"]["inputs"]["kv_cache"], True)
+                    self.assertEqual(graph["sample"]["inputs"]["model"], ["reid",0])
+
+    def test_krea_face_rejects_bad_inputs_before_queueing(self):
+        ref = dict(source="a"*64, role="identity")
+        saved, _ = app.control_dirs()
+        saved.mkdir(parents=True)
+        (saved / (ref["source"] + ".png")).write_bytes(b"photo")
+        face = dict(adapter="identity_v2", images=[ref])
+        for changes in (dict(images=[]), dict(images=[ref,ref]), dict(images=[dict(ref, role="source")]),
+                        dict(images=[dict(ref, source="../a")]), dict(adapter="../other"), dict(weight=True),
+                        dict(weight=float("nan")), dict(ref_boost=0), dict(ref_boost=7)):
+            with self.assertRaises(ValueError):
+                app.krea_face_settings(dict(face, **changes), "krea2")
+        with self.assertRaisesRegex(ValueError, "Krea 2"):
+            app.krea_face_settings(face, "moss_image")
+        with self.assertRaisesRegex(ValueError, "адаптер"):
+            app.krea_face_settings(face, "krea2")
+        with patch.object(comfy, "krea_face_status", return_value="installed"), patch.object(comfy, "api", return_value={}):
+            with self.assertRaisesRegex(ValueError, "Перезапустите"):
+                app.krea_face_settings(face, "krea2")
+        with self.assertRaisesRegex(ValueError, "обычной"):
+            app.prepare_job("/lab/start", dict(krea_face=face))
+        with self.assertRaises(ValueError):
+            self.catalog.command("install-krea-face", dict(adapter="other"))
+        with patch.object(self.catalog, "start_install", side_effect=lambda items:items):
+            for key, item in profiles.KREA_FACE.items():
+                [(path, entry)] = self.catalog.command("install-krea-face", dict(adapter=key))
+                self.assertEqual(path, self.checkpoints.parent / "References" / item["path"])
+                self.assertEqual(entry, item)
+
     def test_krea_components_and_pack(self):
         pack = profiles.inventory(self.home, self.checkpoints.parent)["krea2"]
         self.assertEqual(len(pack["checkpoint"]), 9)
@@ -279,6 +366,69 @@ class ImageProfileTests(unittest.TestCase):
         self.assertIn("encode",graph)
         self.assertNotIn("empty",graph)
 
+    def test_moss_portrait_adapter_on_both_passes(self):
+        self.enable("moss_image")
+        model = self.model("moss_sft", MOSS)
+        item = profiles.MOSS_FACE
+        filename = item["path"].replace("/", "\\")
+        with patch.object(self.catalog, "start_install", side_effect=lambda items: items):
+            [(target, entry)] = self.catalog.command("install-moss-face", {})
+        self.assertEqual(target, self.checkpoints.parent / "References" / item["path"])
+        self.assertEqual(entry, item)
+        self.assertEqual(comfy.moss_face_status(), "missing")
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"partial")
+        self.assertEqual(comfy.moss_face_status(), "invalid")
+        with self.assertRaises(ValueError):
+            self.catalog.command("install-moss-face", {})
+        self.loaders["LoraLoaderModelOnly"] = [filename]
+        self.loaders["LoraLoader"] = [filename, "portrait.safetensors"]
+        self.assertEqual(list(comfy.catalog().values()), ["portrait.safetensors"])
+        ref = dict(source="c"*64, role="identity")
+        saved, _ = app.control_dirs()
+        saved.mkdir(parents=True)
+        (saved / (ref["source"] + ".png")).write_bytes(b"photo")
+        face = dict(adapter="ref_fast_v2", weight=.9, images=[ref])
+        request = dict(checkpoint=model.name, prompt="a portrait", negative="blur", w=1024, h=1024,
+                       moss_face=face, mode="hires", scale=1.5, denoise=.4)
+        with self.assertRaisesRegex(ValueError, "MOSS Ref Fast V2"):
+            app.prepare_job("/manual/start", request)
+        spec = {"GenesectMossRefFast": {"input": {"required": dict.fromkeys(
+            ("model", "image", "vae", "adapter", "strength"))}}}
+        with patch.object(comfy, "moss_face_status", return_value="installed"), patch.object(comfy, "api", return_value=spec):
+            job = app.prepare_job("/manual/start", request)
+            self.assertEqual(json.loads(job["raw"])["options"]["moss_face"], face)
+            data = job["data"]
+            payload = {**data["options"], **data["images"][0]}
+            self.assertEqual(comfy.reference_images(payload), [ref])
+            graph, _ = comfy.build(payload, "test", None, {})
+            self.assertEqual(graph["mossFace"]["class_type"], "GenesectMossRefFast")
+            self.assertEqual(graph["mossFace"]["inputs"], dict(
+                model=["slg", 0], vae=["vae", 0], image=["ref0", 0], adapter=filename, strength=.9))
+            self.assertEqual(graph["ref0"]["inputs"]["image"], "test_ref0.png")
+            self.assertNotIn("editLora", graph)
+            self.assertEqual(graph["pos"]["class_type"], "CLIPTextEncode")
+            self.assertEqual(graph["pos"]["inputs"]["text"], "a portrait")
+            self.assertEqual(graph["neg"]["inputs"]["text"], "blur")
+            self.assertEqual(graph["empty"]["class_type"], "EmptyFlux2LatentImage")
+            for stage in ("sample", "refine"):
+                self.assertEqual(graph[stage]["inputs"]["model"], ["mossFace", 0])
+            for key in ("moss_edit", "krea_face"):
+                with self.assertRaisesRegex(ValueError, "один режим"):
+                    app.prepare_job("/manual/start", {**request, key: face})
+            with self.assertRaisesRegex(ValueError, "обычной"):
+                app.prepare_job("/lab/start", request)
+            with self.assertRaisesRegex(ValueError, "MOSS-Image"):
+                app.moss_face_settings(face, "krea2")
+            for changes in (dict(images=[]), dict(images=[ref, ref]), dict(images=[dict(ref, role="source")]),
+                            dict(images=[dict(ref, source="../a")]), dict(adapter="reid"), dict(weight=True),
+                            dict(weight=float("nan")), dict(weight=0), dict(weight=2.1)):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    app.moss_face_settings(dict(face, **changes), "moss_image")
+            with patch.object(comfy, "api", return_value={}):
+                with self.assertRaisesRegex(ValueError, "Перезапустите"):
+                    app.moss_face_settings(face, "moss_image")
+
     def test_moss_edit_graph_and_reserved_adapter(self):
         model = self.model("moss_sft", MOSS)
         self.enable("moss_image")
@@ -384,6 +534,35 @@ class ImageProfileTests(unittest.TestCase):
         self.loaders["CLIPLoader"].remove(saved["text_encoder"])
         with self.assertRaisesRegex(ValueError,"энкодер"):
             comfy.build({**first["options"],**first["images"][0]}, "test", None, {})
+
+    def test_face_install_verifies_notices_and_resumes(self):
+        notice = b"adapter notice"
+        target = self.checkpoints.parent / "References/Krea2/test/model.safetensors"
+        raw = weights({"blocks.0.lora_A.weight": [1]})
+        item = dict(size=len(raw), sha=hashlib.sha256(raw).hexdigest(),
+                    url="https://huggingface.co/example/model.safetensors",
+                    licenses={"NOTICE":hashlib.sha256(notice).hexdigest()})
+        self.catalog.state.update(done=0)
+        with patch.object(models, "connect", return_value=io.BytesIO(b"wrong notice")):
+            self.catalog.install([(target, item)])
+        self.assertIn("NOTICE", self.catalog.state["message"])
+        self.assertFalse(target.exists())
+        self.assertFalse(target.with_name("NOTICE").exists())
+        def download(provider, url, token, *args):
+            if url.endswith("/NOTICE"):
+                return io.BytesIO(notice)
+            response = io.BytesIO(raw)
+            response.headers = {"Content-Range":f"bytes 0-{len(raw)-1}/{len(raw)}"}
+            response.status = 206
+            return response
+        with patch.object(models, "connect", side_effect=download) as network:
+            self.catalog.install([(target, dict(item, sha="a"*64))])
+            self.assertFalse(target.exists())
+            self.assertEqual(target.with_name("NOTICE").read_bytes(), notice)
+            network.reset_mock()
+            self.catalog.install([(target, item)])
+            self.assertEqual(network.call_count, 1)
+            self.assertEqual(target.read_bytes(), raw)
 
     def test_cancelled_pack_is_resumable(self):
         raw = weights(ANIMA)

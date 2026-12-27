@@ -103,7 +103,8 @@ def control_usage(scope="all"):
         library = editor / "control_sets.json"
         if library.exists():
             collect(metadata(library))
-        for directory in (editor / "projects", editor / "cards" / "scenes", editor / "sessions"):
+        for directory in (editor / "projects", editor / "cards" / "scenes",
+                          editor / "cards" / "references", editor / "sessions"):
             if directory.is_dir():
                 for path in directory.iterdir():
                     if path.suffix == ".json":
@@ -1008,55 +1009,126 @@ def card_prefix(data):
     return pid + "." if pid else ""
 
 
-def scene_library(action, data):
+def reference_snapshot(raw, *, original=None):
+    """Only a saved card or frame_recipe may supply the non-editable generation settings."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("recipe", {}), dict):
+        raise ValueError("Проверьте данные референса.")
+    name = cards.field(raw, "name", 160)
+    source = cards.key(raw.get("source"), 64)
+    fields = raw.get("recipe", {})
+    if original is None:  # Reading a saved snapshot.
+        original = fields
+    recipe = {k: v for k, v in original.items() if k not in ("lab_source", "project_id")}
+    values = {**original, **fields}
+    for key, limit in (("prompt", 16000), ("negative", 16000), ("checkpoint", 512),
+                       ("sampler", 256), ("scheduler", 256)):
+        value = cards.field(values, key, limit)
+        if value:
+            recipe[key] = value
+        else:
+            recipe.pop(key, None)
+    for key, field, limit in (("w", "Ширина", comfy.registry.MAX_SIDE),
+                              ("h", "Высота", comfy.registry.MAX_SIDE), ("steps", "Число шагов", 100)):
+        value = str(values.get(key, "")).strip()
+        if not value:
+            recipe.pop(key, None)
+        elif not re.fullmatch("[0-9]{1,10}", value) or not 1 <= int(value) <= limit:
+            raise ValueError(f"{field} — целое число от 1 до {limit}.")
+        else:
+            recipe[key] = int(value)
+    for key, value in (("seed", first_seed(values)), ("guidance", parse_guidance(values.get("guidance")))):
+        if value is None:
+            recipe.pop(key, None)
+        else:
+            recipe[key] = value
+    model_changed = recipe.get("checkpoint", "") != original.get("checkpoint", "")
+    if model_changed:
+        for key in ("architecture", "variant", "text_encoder", "vae", "shift", "prompt_profile",
+                    "prompt_auto", "model", "loras", "hires_loras", "replace_loras", "controls",
+                    "moss_face", "moss_edit", "krea_face"):
+            recipe.pop(key, None)
+    if model_changed or recipe.get("prompt", "") != original.get("prompt", "").strip():
+        # Keep the final prompt as shown, without rebuilding it from old blocks or adding triggers twice.
+        for key in ("prompt_parts", "manual_prompt", "base_prompt", "environment"):
+            recipe.pop(key, None)
+        if "loras" in recipe:
+            recipe["loras"] = [dict(id=lora["id"], weight=lora["weight"]) for lora in lora_fields(recipe["loras"])]
+    return dict(name=name, source=source, description=cards.field(raw, "description", 8000),
+                notes=cards.field(raw, "notes", 8000), recipe=recipe)
+
+
+def save_reference(data, previous):
+    original = {}
+    if previous:
+        original = reference_snapshot(json.loads(previous.read_text(encoding="utf-8")))["recipe"]
+    elif data.get("picture") is not None:
+        picture = data["picture"]
+        if not isinstance(picture, dict) or not picture.get("file"):
+            raise ValueError("Выберите кадр из галереи.")
+        pid = project_scope(data) or ""
+        if series_project(series_base(picture.get("series")), {})[0] != pid:
+            raise ValueError("Выберите кадр из текущего проекта.")
+        original = frame_recipe(dict(series=picture["series"], file=picture["file"], project_id=pid))
+    card = reference_snapshot(data.get("card"), original=original)
+    recipe = card["recipe"]
+    persist_controls([card, *recipe.get("controls", []), *comfy.reference_images(recipe)])
+    return card
+
+
+def snapshot_library(action, data):
     prefix = card_prefix(data)
-    directory = ROOT / "_editor" / "cards" / "scenes"
-    if directory.is_symlink():
-        raise ValueError("Неверный путь к библиотеке сцен.")
+    directory = safe_directory(ROOT / "_editor" / "cards" / data["kind"])
+    references = data["kind"] == "references"
+    snapshot = reference_snapshot if references else scene_snapshot
     if action in ("/cards/save", "/cards/update"):
         previous = None
         if action == "/cards/update":
             previous = directory / (prefix + cards.key(data.get("id"), 24) + ".json")
             if not previous.is_file() or previous.is_symlink():
-                raise ValueError("Сцена изменилась. Откройте её заново из библиотеки.")
-        scene = scene_snapshot(data.get("card"))
-        if not scene.get("name"):
-            raise ValueError("Укажите название сцены.")
-        if scene.get("cover") and not cards.avatar_path(ROOT, scene["cover"]).is_file():
-            raise ValueError("Обложка недоступна. Выберите другую картинку.")
-        persist_controls(scene.get("controls", []))
-        uid = hashlib.sha256(json.dumps(scene, sort_keys=True).encode()).hexdigest()[:24]
+                raise ValueError("Карточка изменилась. Откройте её заново из библиотеки.")
+        if references:
+            card = save_reference(data, previous)
+        else:
+            card = scene_snapshot(data.get("card"))
+            if not card.get("name"):
+                raise ValueError("Укажите название сцены.")
+            if card.get("cover") and not cards.avatar_path(ROOT, card["cover"]).is_file():
+                raise ValueError("Обложка недоступна. Выберите другую картинку.")
+            persist_controls(card.get("controls", []))
+        uid = hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()[:24]
         destination = directory / (prefix + uid + ".json")
+        if destination.is_symlink():
+            raise ValueError("Неверный путь к карточке.")
         if previous and previous != destination and destination.exists():
-            raise ValueError("Такая сцена уже есть в библиотеке.")
-        save_json(destination, scene)
+            raise ValueError("Такая карточка уже есть в библиотеке.")
+        save_json(destination, card)
         if previous and previous != destination:
             previous.unlink()
-        return dict(id=uid, **scene)
+            CONTROL_GC.set()
+        return dict(id=uid, **card)
     if action == "/cards/list":
         items = []
-        paths = directory.glob(prefix + "?" * 24 + ".json")
+        paths = (p for p in directory.glob(prefix + "?" * 24 + ".json") if not p.is_symlink() and p.is_file())
         for path in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True):
-            if path.is_symlink():
-                continue
             try:
                 uid = cards.key(path.stem.removeprefix(prefix), 24)
-                scene = scene_snapshot(json.loads(path.read_text(encoding="utf-8")))
-                items.append(dict(id=uid, **scene))
+                card = snapshot(json.loads(path.read_text(encoding="utf-8")))
+                items.append(dict(id=uid, **card))
             except (OSError, ValueError):
                 continue
         return dict(items=items)
     uid = cards.key(data.get("id"), 24)
     path = directory / (prefix + uid + ".json")
     if path.is_symlink() or not path.is_file():
-        raise ValueError("Сцены уже нет в библиотеке.")
+        raise ValueError("Карточки уже нет в библиотеке.")
     if action == "/cards/delete":
         # Images and maps can still belong to projects or unsaved tabs.
         path.unlink()
+        CONTROL_GC.set()
         return dict(id=uid)
     if action == "/cards/load":
-        return scene_snapshot(json.loads(path.read_text(encoding="utf-8")))
-    raise ValueError("Неизвестная команда библиотеки сцен.")
+        return snapshot(json.loads(path.read_text(encoding="utf-8")))
+    raise ValueError("Неизвестная команда библиотеки.")
 
 
 def card_snapshot(data, draft=False):
@@ -1545,10 +1617,10 @@ def render_frame(target: Path, i: int, item: FramePlan, opts: GenerationOptions,
     if "controls" in item:
         opts = dict(opts, controls=item["controls"])
     payload = dict(opts)
-    if "moss_edit" in opts:
+    if refs := comfy.reference_images(opts):
         with CONTROL_FILES:
             payload["_references"] = {ref["source"]: control_file(ref["source"]).read_bytes()
-                                      for ref in opts["moss_edit"]["images"]}
+                                      for ref in refs}
     if opts.get("controls"):
         payload["_maps"] = {c["map"]:control_file(c["map"]).read_bytes() for c in opts["controls"]
                             if (source is None and c["first"]) or c["hires"] and ("upscale" in opts or "hires" in opts)}
@@ -1630,7 +1702,7 @@ def publish_frame(target, i, frame, source):
 def pair_compatible(opts, a, b):
     # Only plain SD series. Do not mix resolutions, adapters, references or passes.
     return (opts.get("architecture") in ("sdxl", "sd15") and opts.get("checkpoint")
-            and not any(opts.get(k) for k in ("controls", "moss_edit", "hires", "upscale"))
+            and not any(opts.get(k) for k in ("controls", "moss_edit", "moss_face", "krea_face", "hires", "upscale"))
             and not any(row.get("controls") or row.get("first_pass") for row in (a, b))
             and a.get("size", opts["size"]) == b.get("size", opts["size"])
             and a.get("loras", []) == b.get("loras", []))
@@ -2283,6 +2355,9 @@ def recorded_settings(queue, frame):
     if isinstance(controls, list):
         params["controls"] = [fields(c, ("kind", "model", "strength", "start", "end", "first", "hires", "detector"))
                               for c in controls if isinstance(c, dict)]
+    for key in ("krea_face", "moss_face"):
+        if isinstance(opts.get(key), dict):
+            params[key] = fields(opts[key], ("adapter", "weight", "ref_boost"))
     return params
 
 
@@ -2497,7 +2572,8 @@ def persist_session_controls(tabs):
         for tab in tabs:
             draft = tab["draft"]
             controls = [c for group in draft.get("controls", []) for c in group]
-            controls.extend(draft.get("mossEdit", {}).get("images", []))
+            for key in ("mossEdit", "mossFace", "kreaFace"):
+                controls.extend(draft.get(key, {}).get("images", []))
             controls.extend(c for scene in draft.get("form", {}).get("scenes", []) for c in scene.get("controls", []))
             keys.update(cards.key(c[k], 64) for c in controls for k in ("map", "source") if c.get(k))
         persist_controls({"map": key} for key in keys if (temporary / (key + ".png")).is_file())
@@ -2605,8 +2681,9 @@ def frame_recipe(d):
         result.update(comfy.settings(opts))
     if controls := row.get("controls", opts.get("controls")):
         result["controls"] = controls
-    if "moss_edit" in opts:
-        result["moss_edit"] = opts["moss_edit"]
+    for key in ("moss_edit", "moss_face", "krea_face"):
+        if key in opts:
+            result[key] = opts[key]
     base = row
     model = opts.get("model","")
     if "upscale" in opts:
@@ -2719,6 +2796,41 @@ def moss_edit_settings(edit, architecture):
     return dict(weight=weight, images=refs)
 
 
+def portrait_settings(face, label):
+    images = face.get("images") if isinstance(face, dict) else None
+    if (not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict)
+            or images[0].get("role") != "identity"):
+        raise ValueError(f"Для {label} нужен один портрет.")
+    source = images[0].get("source")
+    with CONTROL_FILES:
+        try:
+            control_file(source)
+        except ValueError:
+            raise ValueError(f"Портрет для {label} недоступен. Загрузите его заново.") from None
+    adapter, weight = face.get("adapter"), face.get("weight", 1)
+    if type(weight) not in (int, float) or not 0.05 <= weight <= 2:
+        raise ValueError("Вес адаптера лица должен быть от 0,05 до 2.")
+    return dict(adapter=adapter, weight=weight, images=[dict(source=source, role="identity")])
+
+
+def moss_face_settings(face, architecture):
+    result = portrait_settings(face, "MOSS Ref Fast V2")
+    comfy.moss_face_adapter(architecture, result["adapter"])
+    return result
+
+
+def krea_face_settings(face, architecture):
+    result = portrait_settings(face, "Krea 2")
+    adapter = result["adapter"]
+    if adapter == "identity_v2":
+        boost = face.get("ref_boost", 2)
+        if type(boost) not in (int, float) or not 0.5 <= boost <= 6:
+            raise ValueError("Сходство должно быть от 0,5 до 6.")
+        result["ref_boost"] = boost
+    comfy.krea_face_adapter(architecture, adapter)
+    return result
+
+
 def manual_queue(d: dict) -> ImagePlan:
     count = frame_number(d.get("count", 1), "Количество кадров")
     mode = d.get("mode","base")
@@ -2729,8 +2841,14 @@ def manual_queue(d: dict) -> ImagePlan:
         raise ValueError("Введите промпт.")
     seed = first_seed(d)
     opts = options(dict(d,enabled=mode!="base"))
+    if "moss_face" in d:
+        if "moss_edit" in d or "krea_face" in d:
+            raise ValueError("Выберите только один режим референсов.")
+        opts["moss_face"] = moss_face_settings(d["moss_face"], opts["architecture"])
     if "moss_edit" in d:
         opts["moss_edit"] = moss_edit_settings(d["moss_edit"], opts["architecture"])
+    if "krea_face" in d:
+        opts["krea_face"] = krea_face_settings(d["krea_face"], opts["architecture"])
     if d.get("controls"):
         opts["controls"] = control_settings(d["controls"], arch=opts.get("architecture", "unknown"))
     row = dict(prompt=prompt,seed=seed if seed is not None else RNG.randrange(1,2147483647))
@@ -2935,8 +3053,10 @@ def validate_adapters(data: ImagePlan, arch: str) -> None:
 
 def prepare_job(action: str, d: dict, *, project: str | None = None) -> Job:
     kind = STARTS[action]
-    if "moss_edit" in d and kind != "manual":
+    if ("moss_edit" in d or "moss_face" in d) and kind != "manual":
         raise ValueError("Референсы MOSS-Image доступны только в обычной генерации.")
+    if "krea_face" in d and kind != "manual":
+        raise ValueError("Референс лица Krea 2 доступен только в обычной генерации.")
     pid = project_scope(d) or ""
     if project is None:
         project = read_project(pid)["name"] if pid else ""
@@ -3019,8 +3139,7 @@ def launch_job(job: Job) -> None:
         if ref:
             gallery_file(ref["series"], ref["file"])
         persist_controls(queue["options"].get("controls", []))
-        if "moss_edit" in queue["options"]:
-            persist_controls(queue["options"]["moss_edit"]["images"])
+        persist_controls(comfy.reference_images(queue["options"]))
         persist_controls(c for scene in queue.get("scenes", []) for c in scene.get("controls", []))
         target = new_series(pid, project)
         atomic_write(series_file(target, "queue.json"), job["raw"])
@@ -3370,10 +3489,10 @@ def command(action, d):
         if isinstance(d.get("request"), str) and d["request"]:
             ASSISTANT.cancel(d["request"])
         return {"ok": True}
-    if action.startswith("/cards/") and d.get("kind") == "scenes":
+    if action.startswith("/cards/") and d.get("kind") in ("scenes", "references"):
         # Serialize writes with control housekeeping and avatar cleanup.
         with LOCK, cards.LOCK:
-            return scene_library(action, d)
+            return snapshot_library(action, d)
     if action == "/cards/cover":
         with cards.LOCK:
             return dict(cover=cards.save_avatar(ROOT, d.get("image"), atomic_write))
@@ -3426,6 +3545,10 @@ def command(action, d):
     if action=="/engine/info":
         info=comfy.info()
         info["moss_edit"] = comfy.moss_edit_status()
+        info["moss_face"] = dict(status=comfy.moss_face_status(), name=comfy.registry.MOSS_FACE_NAME,
+                                 size=comfy.registry.MOSS_FACE["size"])
+        info["krea_face"] = {key: dict(status=comfy.krea_face_status(key), name=Path(item["path"]).name,
+                                      size=item["size"]) for key, item in comfy.registry.KREA_FACE.items()}
         info["checkpoints"]=[m for m in info["checkpoints"] if not Path(m).name.lower().startswith(("ltxv-","ltx-video-"))]
         return info
     if action in ("/engine/get","/engine/save"):
@@ -3586,7 +3709,8 @@ def command(action, d):
         return dict(JOBS.series, task=task_snapshot())
 
 
-EDITOR_MODULES = ("api", "dom", "layout", "sizes", "scenes", "gallery", "controls", "references", "pose", "lab", "video")
+EDITOR_MODULES = ("api", "dom", "hints", "layout", "sizes", "scenes", "gallery", "controls", "references",
+                  "reference-library", "pose", "lab", "video")
 EDITOR_FEATURES = ("editor.js", "workspace.js", "cards.js", "animadex.js", "tagger.js", "assistant.js",
                    "prompt-tags.js", "model-catalog.js", "mobile-share.js")
 EDITOR_SCRIPTS = tuple("editor/" + name + ".js" for name in EDITOR_MODULES)
@@ -3718,10 +3842,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(raw,"image/png")
             except (ValueError,OSError):
                 return self.send_error(404)
-        if self.path.startswith(("/thumb/gallery/" + TOKEN + "/", "/thumb/trash/" + TOKEN + "/")):
+        if self.path.startswith(("/thumb/gallery/" + TOKEN + "/", "/thumb/trash/" + TOKEN + "/",
+                                 "/thumb/control/" + TOKEN + "/")):
             try:
-                _, _, area, _, series, filename = self.path.split("/")
-                path = gallery_file(series, filename, area == "trash")
+                if self.path.startswith("/thumb/control/"):
+                    with CONTROL_FILES:
+                        path = control_file(self.path.split("/", 4)[4])
+                else:
+                    _, _, area, _, series, filename = self.path.split("/")
+                    path = gallery_file(series, filename, area == "trash")
                 blob = THUMBNAILS.get(path)
             except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
                 return self.send_error(404)

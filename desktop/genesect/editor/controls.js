@@ -1336,7 +1336,7 @@ export function mountControls(ui) {
     };
   }
   document.addEventListener('paste', (e) => {
-    if (document.body.classList.contains('noModelControl')) return;
+    if (e.defaultPrevented || document.body.classList.contains('noModelControl')) return;
     const lab = !$('labPanel').hidden;
     const row = document.querySelector('.sceneDialog[open]')?.closest('.sceneRow');
     if (

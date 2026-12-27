@@ -1,23 +1,24 @@
 #taggerPage{
  width:100%;height:100dvh;max-width:none;max-height:none;inset:0;margin:0;padding:0;
  background:var(--page);border:0;border-radius:0;color:var(--text);font:400 14px/1.45 var(--ui);
- overflow:hidden;font-variant-numeric:tabular-nums
+ overflow:hidden;font-variant-numeric:tabular-nums;--tag-pad:20px
 }
 #taggerPage[open]{display:flex;flex-direction:column}
 #taggerPage::backdrop{background:var(--page)}
 :is(#taggerPage,#tagGeneration) button{font:500 13px var(--ui);min-height:34px;padding:5px 12px;border-radius:7px;min-width:0;cursor:pointer}
-:is(#taggerPage,#tagGeneration) button:not(.primary){background:var(--control);border:1px solid var(--edge);color:var(--text)}
-:is(#taggerPage,#tagGeneration) button:not(.primary):hover:enabled{background:var(--hover);border-color:var(--accent)}
+:is(#taggerPage,#tagGeneration) button:not(.primary,.hintButton){background:var(--control);border:1px solid var(--edge);color:var(--text)}
+:is(#taggerPage,#tagGeneration) button:not(.primary,.hintButton):hover:enabled{background:var(--hover);border-color:var(--accent)}
 :is(#taggerPage,#tagGeneration) button:disabled{cursor:default}
 :is(#taggerPage,#tagGeneration) :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 :is(#taggerPage,#tagGeneration) :is(.tagHeading,.tagTools,.tagGroupHead,.tagActions,.tagFooter){display:flex;align-items:center;gap:12px}
-#taggerPage .tagHeading{padding:0 22px;min-height:62px;border-bottom:1px solid var(--edge);background:var(--panel)}
+#taggerPage .tagHeading{padding:0 var(--tag-pad);min-height:60px;border-bottom:1px solid var(--edge);background:var(--panel)}
+#taggerPage .tagCaption{display:flex;align-items:baseline;gap:2px 16px;flex-wrap:wrap}
 #taggerTitle{font-size:18px}
 #taggerPage :is(.tagHeading span,#tagDimensions,#tagCount){font-size:13px;color:var(--sub)}
 #taggerPage #tagClose,#tagGeneration #tagGenerationClose{margin-left:auto;background:none;border:0;color:var(--sub);font-size:24px;padding:0;width:36px}
 #taggerPage .tagLayout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,43fr) minmax(0,57fr)}
 #taggerPage :is(.tagInput,.tagOutput){display:flex;flex-direction:column;min-height:0;min-width:0}
-#taggerPage .tagInput{padding:18px 18px 0;border-right:1px solid var(--edge)}
+#taggerPage .tagInput{padding:var(--tag-pad) var(--tag-pad) 0;border-right:1px solid var(--edge)}
 #taggerPage #tagDrop{
  flex:1;min-height:0;position:relative;display:grid;place-items:center;overflow:hidden;
  background:var(--field);color:var(--sub);border:1px dashed var(--line);border-radius:10px;padding:0;opacity:1
@@ -32,9 +33,9 @@
 #tagDimensions{margin-left:auto}
 #tagCount,#tagGenerationError{margin-right:auto}
 #taggerPage .tagOutput{background:var(--panel)}
-#taggerPage .tagTools{padding:16px 22px 10px;justify-content:space-between}
+#taggerPage .tagTools{padding:var(--tag-pad) var(--tag-pad) 10px;justify-content:space-between}
 #taggerPage h3{margin:0;font:600 16px var(--ui)}
-#tagResults{flex:1;overflow:auto;overscroll-behavior:contain;padding:0 22px 14px}
+#tagResults{flex:1;overflow:auto;overscroll-behavior:contain;padding:0 var(--tag-pad) 14px}
 #tagStatus{color:var(--sub);padding:12px 0;overflow-wrap:anywhere}
 #tagStatus.problem{color:var(--danger)}
 #tagStatus.loading::before{content:"";display:inline-block;width:12px;height:12px;border:2px solid var(--line);
@@ -50,7 +51,7 @@
 .tagChip span{font-size:11px;color:var(--sub);white-space:nowrap}
 :is(#taggerPage,#tagGeneration) .tagChip[aria-pressed=true]{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 45%,var(--edge))}
 .tagChip[aria-pressed=true] span{color:var(--accent)}
-#taggerPage .tagFooter{border-top:1px solid var(--edge);padding-inline:22px}
+#taggerPage .tagFooter{border-top:1px solid var(--edge);padding-inline:var(--tag-pad)}
 :is(#taggerPage,#tagGeneration) .tagFooter button{width:auto;flex:none;padding:8px 16px;min-height:38px}
 #tagGeneration{width:min(980px,94vw);border:1px solid var(--edge);border-radius:12px;font:400 14px/1.45 var(--ui);overflow:hidden}
 #tagGenerationForm{display:flex;flex-direction:column;max-height:90dvh}
@@ -86,10 +87,18 @@
  #tagGeneration #tagNegative{height:clamp(60px,9dvh,100px)}
  #tagGeneration .tagFooter{padding:12px 16px}
 }
+@media(max-width:1000px){
+ #taggerPage{--tag-pad:12px}
+ #taggerPage .tagActions button{padding-inline:8px}
+}
+@media(min-width:781px) and (max-width:900px){
+ #taggerPage .tagActions{gap:4px}
+ #taggerPage .tagActions button{padding-inline:5px;font-size:12px}
+ #taggerPage #tagDimensions{font-size:12px}
+}
 @media(max-width:780px){
  #taggerPage .tagLayout{grid-template-columns:1fr;grid-template-rows:40% minmax(0,1fr)}
- #taggerPage .tagInput{border:0;border-bottom:1px solid var(--edge);padding:10px 12px 0}
+ #taggerPage .tagInput{border:0;border-bottom:1px solid var(--edge);padding-top:10px}
  #taggerPage :is(.tagActions,.tagFooter,.tagHeading){min-height:50px}
- #taggerPage :is(.tagTools,.tagHeading,.tagFooter,#tagResults){padding-inline:12px}
  #tagEmpty svg,#tagDimensions{display:none}
 }

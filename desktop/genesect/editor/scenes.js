@@ -1,4 +1,5 @@
 import { $ } from './dom.js';
+import { mountHints } from './hints.js';
 export function mountScenes(ui) {
   const {
     call,
@@ -275,7 +276,9 @@ export function mountScenes(ui) {
     const positive = row.querySelector('.positive'),
       exclude = row.querySelector('.exclude');
     const level = row.querySelector('.sceneGuidance');
-    level.name = name + 'Guidance';
+    level.id = level.name = name + 'Guidance';
+    row.querySelector('.sceneLevel label').htmlFor = level.id;
+    mountHints(row);
     level.value = guidance;
     positive.name = name + 'Prompt';
     positive.value = prompt;

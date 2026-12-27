@@ -118,6 +118,9 @@ async function ask(title, detail, action, symbol = 'warning', initial = null) {
 const fileHint = $('fileDropHint');
 let hintView, leaveTimer;
 const imageTargets = {
+  '#referenceDialog': 'Референс в библиотеке',
+  '#libraryPanel[data-kind="references"]': 'Новый референс',
+  '#plainReferences': 'Референс для генерации',
   '#taggerPage': 'Теггер',
   '#poseMaker': 'Редактор позы',
   '.cnCard': 'ControlNet',
@@ -777,8 +780,24 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => {
   if (!document.hidden && current) autosave();
 }, 4000);
-async function openSession(record, creating = false) {
+const engineKey = (id) => 'generation.' + (id || 'default') + '.engine';
+async function seedProjectEngine(record, session, startup) {
+  const key = engineKey(record?.id);
+  if (readPref(key)?.checkpoint) return;
+  const savedTabs = session?.tabs || [];
+  let engine = savedTabs.find((t) => t.id === session.active)?.draft?.engine;
+  // Older versions saved one global choice. Only associate it with the startup
+  // project when one of its restored tabs actually uses that checkpoint.
+  if (startup && savedTabs.length) {
+    const previous = await projectRequest('engine/get').catch(() => null);
+    if (previous?.checkpoint && savedTabs.some((t) => t.draft?.engine?.checkpoint === previous.checkpoint))
+      engine = previous;
+  }
+  if (engine?.checkpoint) remember(key, engine);
+}
+async function openSession(record, { creating = false, startup = false } = {}) {
   const session = creating ? null : await sessionRequest('load', record?.id || '');
+  if (!creating) await seedProjectEngine(record, session, startup);
   clearTimeout(sessionTimer);
   sessionReady = false;
   lastWrite = session ? JSON.stringify([record?.id || '', session]) : '';
@@ -899,10 +918,13 @@ async function changeProject(source, request, action) {
     await Promise.all(tabs.map((t) => t.api?.layoutSaved()));
     const record = await request();
     if (action !== 'save') {
-      await openSession(record, action === 'new');
+      await openSession(record, { creating: action === 'new' });
     } else {
       const changed = activeProject?.id !== record.id;
-      if (changed) closedTabs.length = 0;
+      if (changed) {
+        closedTabs.length = 0;
+        if (record.form.engine?.checkpoint) remember(engineKey(record.id), record.form.engine);
+      }
       setProject(record);
       for (const t of tabs) {
         if (changed) {
@@ -1218,9 +1240,9 @@ function connect(frame, api) {
       if (!deciding && current === t && document.activeElement === document.body) frame.focus();
       return answer;
     },
-    createGeneration(fromTagger) {
+    createGeneration(draft) {
       if (current !== t || changingProject) return;
-      newTab({ mode: 1, draft: { fromTagger } });
+      newTab({ mode: 1, draft });
     },
     closeTransient() {
       if (t.transient && !changingProject && tabs.includes(t)) closeTab(t);
@@ -1250,6 +1272,12 @@ function connect(frame, api) {
     saveWidth,
     get projectId() {
       return activeProject?.id || '';
+    },
+    get preferredEngine() {
+      return readPref(engineKey(activeProject?.id));
+    },
+    rememberEngine(engine) {
+      if (tabs.includes(t) && engine.checkpoint) remember(engineKey(activeProject?.id), engine);
     },
     get willQueue() {
       return willQueue;
@@ -1717,7 +1745,7 @@ async function startup() {
   for (let attempt = 0; ; attempt++) {
     try {
       const data = await projectRequest('project/current');
-      await openSession(data.project);
+      await openSession(data.project, { startup: true });
       break;
     } catch (e) {
       if (attempt < 2) {

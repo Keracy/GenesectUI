@@ -74,6 +74,27 @@ class WorkspaceTest(unittest.TestCase):
         self.assertNotIn("map", settings["controls"][0])
         self.assertEqual(self.request("picture", series=folder.name, file="0002_2.png"), {"prompt": "sample"})
 
+    def test_face_reference_in_recipe_and_gallery_settings(self):
+        folder = self.series("0001")
+        face = dict(adapter="identity_v2", weight=.9, ref_boost=2,
+                    images=[dict(source="b"*64, role="identity")])
+        options = dict(backend="comfy", checkpoint="krea2_turbo.safetensors", architecture="krea2",
+                       steps=8, guidance=1, size="832x1024", krea_face=face)
+        frame = dict(seed=1, prompt="a portrait")
+        app.save_json(folder / "queue.json", dict(options=options, manual=True, images=[frame]))
+        ref = dict(series=folder.name, file="0001_1.png")
+        self.assertEqual(self.request("picture/recipe", **ref)["krea_face"], face)
+        settings = self.request("picture", **ref)["settings"]
+        self.assertEqual(settings["krea_face"], dict(adapter="identity_v2", weight=.9, ref_boost=2))
+
+        moss = dict(adapter="ref_fast_v2", weight=1.1, images=face["images"])
+        options.pop("krea_face")
+        options.update(checkpoint="moss_image_sft.safetensors", architecture="moss_image", moss_face=moss)
+        app.save_json(folder / "queue.json", dict(options=options, manual=True, images=[frame]))
+        self.assertEqual(self.request("picture/recipe", **ref)["moss_face"], moss)
+        settings = self.request("picture", **ref)["settings"]
+        self.assertEqual(settings["moss_face"], dict(adapter="ref_fast_v2", weight=1.1))
+
     def test_gallery_keeps_upscale_and_original_settings_separate(self):
         source, target = self.series("0001"), self.series("0002")
         app.save_json(source / "queue.json", dict(options=dict(checkpoint="base", steps=32, sampler="euler"),
@@ -425,11 +446,22 @@ class WorkspaceTest(unittest.TestCase):
                 photo_key = app.hashlib.sha256(photo).hexdigest()
                 (Path(tmp) / (photo_key + ".png")).write_bytes(photo)
                 draft = dict(controls=[[asset], []], mossEdit=dict(images=[dict(source=photo_key, role="identity")]))
+                face = raw + b"krea"
+                face_key = app.hashlib.sha256(face).hexdigest()
+                (Path(tmp) / (face_key + ".png")).write_bytes(face)
+                draft["kreaFace"] = dict(adapter="reid", images=[dict(source=face_key, role="identity")])
+                moss_key = app.hashlib.sha256(raw + b"moss_face").hexdigest()
+                (Path(tmp) / (moss_key + ".png")).write_bytes(raw + b"moss_face")
+                draft["mossFace"] = dict(adapter="ref_fast_v2", images=[dict(source=moss_key, role="identity")])
                 self.request("studio/save", session=dict(active=tab, tabs=[dict(id=tab, mode=1, draft=draft)]))
         self.assertEqual(app.control_file(key).read_bytes(), raw)
         self.assertIn(key, app.control_usage())
         self.assertEqual(app.control_file(photo_key).read_bytes(), photo)
         self.assertIn(photo_key, app.control_usage())
+        self.assertEqual(app.control_file(face_key).read_bytes(), face)
+        self.assertIn(face_key, app.control_usage())
+        self.assertEqual(app.control_file(moss_key).read_bytes(), raw + b"moss_face")
+        self.assertIn(moss_key, app.control_usage())
 
     def test_stage_and_gallery_share_all_frames(self):
         source = self.series("0001")

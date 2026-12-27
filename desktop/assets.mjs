@@ -22,7 +22,18 @@ async function copyFile(source, path) {
 }
 await mkdir(out, { recursive: true });
 await mkdir(join(dist, 'genesect_nodes'), { recursive: true });
-for (const name of ['genesect_nodes.yaml', 'genesect_nodes/finish.py']) {
+for (const name of [
+  'genesect_nodes.yaml',
+  'genesect_nodes/finish.py',
+  'genesect_nodes/moss_ref_fast.py',
+  'genesect_nodes/comfyui-krea2edit/__init__.py',
+  'genesect_nodes/comfyui-krea2edit/pyproject.toml',
+  'genesect_nodes/comfyui-krea2edit/LICENSE.txt',
+  'genesect_nodes/ComfyUI-Krea2-Ostris-Edit/__init__.py',
+  'genesect_nodes/ComfyUI-Krea2-Ostris-Edit/nodes.py',
+  'genesect_nodes/ComfyUI-Krea2-Ostris-Edit/LICENSE.txt',
+]) {
+  await mkdir(dirname(join(dist, name)), { recursive: true });
   await copyFile(join(here, name), join(dist, name));
 }
 await copyFile(join(here, '..', 'installer', 'catalog.json'), join(here, 'dist', 'catalog.json'));

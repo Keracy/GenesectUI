@@ -1,4 +1,6 @@
 import { $ } from './editor/dom.js';
+import { mountHints } from './editor/hints.js';
+import { mountReferenceLibrary } from './editor/reference-library.js';
 export function mountCards(ui) {
   const {
     scheduleValidation,
@@ -181,7 +183,7 @@ export function mountCards(ui) {
       libraryOwner = '',
       savedScenes = [];
     function fold(collapsed, { preview = false, save = false, keyboard = false } = {}) {
-      if (collapsed && !preview) endBatch();
+      if (collapsed && !preview) clearSelection();
       $('dockBody').hidden = collapsed;
       dock.classList.toggle('collapsed', collapsed);
       toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -194,13 +196,14 @@ export function mountCards(ui) {
     toggle.onclick = (e) => fold(true, { save: true, keyboard: e.detail === 0 });
     fold(parent.readPref('dockFolded', false));
     function selectTab(tab, expand = true) {
-      endBatch();
+      clearSelection();
       for (const item of tabs) {
         const active = item === tab;
         item.setAttribute('aria-selected', String(active));
         item.tabIndex = active ? 0 : -1;
         $(item.getAttribute('aria-controls')).hidden = !active;
       }
+      batchRows($(tab.getAttribute('aria-controls')).querySelector('.deckRows,#sceneList'));
       if (expand) {
         fold(false, { save: true });
         parent.remember('dockTab.' + Number(insertMode), tab.id);
@@ -245,7 +248,7 @@ export function mountCards(ui) {
     }
     function setMode(index) {
       finishDrag();
-      endBatch();
+      clearSelection();
       dock.hidden = index > 1;
       ++libraryVersion;
       if (dock.hidden) return;
@@ -533,7 +536,7 @@ export function mountCards(ui) {
       );
     }
     async function insertCard(kind, item) {
-      if (batch || !insertMode || ui.studioModeIndex !== 1) return;
+      if (!insertMode || ui.studioModeIndex !== 1) return;
       if (!(await confirmRebuild())) return;
       if (
         kind === 'scenes' &&
@@ -603,11 +606,14 @@ export function mountCards(ui) {
       $('workspace').classList.remove('randomDropOver');
       draggingCard = null;
     }
-    function enableCardDrag(button, kind, item, random = false, entry = null) {
+    function enableCardDrag(button, kind, item, random = false) {
       button.draggable = true;
       const image = button.querySelector('img');
       if (image) image.draggable = false;
-      const targets = () => (entry?.selected ? batch.rows.filter((r) => r.selected) : [{ item, button }]);
+      const targets = () =>
+        random && batch?.rows.some((r) => r.button === button && r.pick.checked)
+          ? batch.rows.filter((r) => r.pick.checked)
+          : [{ item, button }];
       button.title +=
         (random ? '\nПеретащите в рандомайзер' : '\nПеретащите в промпт') + ' или нажмите Shift + Enter';
       button.setAttribute('aria-keyshortcuts', 'Shift+Enter');
@@ -626,7 +632,7 @@ export function mountCards(ui) {
         }
       };
       button.ondragstart = (e) => {
-        if ((batch && !entry) || ui.studioModeIndex !== (random ? 0 : 1)) {
+        if (ui.studioModeIndex !== (random ? 0 : 1)) {
           e.preventDefault();
           return;
         }
@@ -681,6 +687,7 @@ export function mountCards(ui) {
       insertCard(kind, item);
     });
     const panel = $('libraryPanel'),
+      tools = panel.querySelector('.shelfTools'),
       shelf = $('libraryRows'),
       search = $('libraryQuery'),
       message = $('libraryMessage'),
@@ -690,6 +697,7 @@ export function mountCards(ui) {
       items = [],
       selected = null;
     const welcome = $('libraryWelcome');
+    const referenceLibrary = mountReferenceLibrary(ui, loadShelfPage);
     const sections = {
       characters: [
         'Создать персонажа',
@@ -710,6 +718,11 @@ export function mountCards(ui) {
         'Создать окружение',
         'Создайте первое окружение',
         'Сохраните место, освещение и атмосферу для будущих сцен.',
+      ],
+      references: [
+        'Добавить референс',
+        'Сохраните первый референс',
+        'Выберите одну или несколько картинок, перетащите их сюда или вставьте из буфера обмена.',
       ],
       poses: [
         'Создать набор',
@@ -749,8 +762,8 @@ export function mountCards(ui) {
     // A left-hand card points at its project entry. The existing enabled flags
     // remain the single source of truth for generation and saved tabs.
     const groups = {};
-    const randomItems = (kind) =>
-      kind === 'scenes' ? sceneRows() : kind === 'artists' ? decks.artists.filter(matchesModel) : decks[kind];
+    const projectItems = (kind) => (kind === 'scenes' ? sceneRows() : decks[kind]);
+    const inRandom = (kind, item) => item.enabled && (kind !== 'artists' || matchesModel(item));
     for (const [kind, title] of Object.entries(pickTitles)) {
       const box = node('div', 'randomGroup'),
         head = node('div', 'randomGroupHead');
@@ -765,7 +778,7 @@ export function mountCards(ui) {
       choose.onclick = () => selectTab(kind === 'scenes' ? $('sceneTab') : tabFor(kind));
       clear.setAttribute('aria-label', 'Убрать все из генерации · ' + title);
       clear.onclick = () => {
-        setRandom(kind, randomItems(kind), false);
+        setRandom(kind, projectItems(kind), false);
         choose.focus({ preventScroll: true });
       };
       head.append(choose, clear);
@@ -773,18 +786,18 @@ export function mountCards(ui) {
       $('randomGroups').append(box);
       groups[kind] = { box, choose, count, clear, list };
     }
-    function renderRandom(kind) {
+    function renderRandom(kind, { refreshScenes = true } = {}) {
       if (insertMode) return;
       const { count, clear, list } = groups[kind],
         scenes = kind === 'scenes';
-      if (scenes) renderScenes();
-      const activeItems = randomItems(kind);
-      for (const row of scenes ? activeItems : lists[kind].children) {
-        row.classList.toggle('inRandom', !!(scenes ? row : row.dockItem).enabled);
+      if (scenes && refreshScenes) renderScenes();
+      const items = projectItems(kind);
+      for (const row of scenes ? items : lists[kind].children) {
+        row.classList.toggle('inRandom', inRandom(kind, scenes ? row : row.dockItem));
       }
       const entries = [];
-      for (const item of activeItems) {
-        if (!item.enabled) continue;
+      for (const item of items) {
+        if (!inRandom(kind, item)) continue;
         const name = scenes
           ? item.querySelector('.sceneName').value.trim() ||
             item.querySelector('.sceneEdit strong').textContent
@@ -825,13 +838,18 @@ export function mountCards(ui) {
     function setRandom(kind, items, enabled) {
       const targets = new Set(items);
       let n = 0;
-      for (const item of randomItems(kind)) {
-        if (!targets.has(item) || item.enabled === enabled) continue;
+      for (const item of projectItems(kind)) {
+        if (!targets.has(item) || inRandom(kind, item) === enabled) continue;
+        // A deliberate cross-family addition opts in to the text only for this profile.
+        if (enabled && kind === 'artists' && !matchesFamily(item))
+          item.prompt_for = ui.modelState.prompt_profile;
         item.enabled = enabled;
         n++;
       }
       if (!n) return;
-      renderRandom(kind);
+      // Only flags changed. Keep the dock rows and their current checkboxes in place.
+      renderRandom(kind, { refreshScenes: false });
+      if (batch?.kind === kind) updateBatch();
       changed(kind);
       ui.host.changed();
       $('randomNotice').textContent = pickTitles[kind] + (enabled ? ' · добавлено ' : ' · убрано ') + n;
@@ -845,8 +863,8 @@ export function mountCards(ui) {
           return;
         }
       }
-      const selecting = !!batch;
-      endBatch();
+      const restoreFocus = batchBar.contains(document.activeElement) || document.activeElement === addAll;
+      clearSelection();
       // Only cards used by this tab become project snapshots. Library entries stay detached.
       if (kind === 'scenes') {
         const local = new Map(sceneRows().map((row) => [sceneKey(readScene(row)), row]));
@@ -869,8 +887,6 @@ export function mountCards(ui) {
             decks[kind].push(copy);
             local.set(key, copy);
           }
-          // A deliberate cross-family drop opts in to the text only for this profile.
-          if (kind === 'artists' && !matchesFamily(copy)) copy.prompt_for = ui.modelState.prompt_profile;
           return copy;
         });
         draw(kind);
@@ -887,11 +903,11 @@ export function mountCards(ui) {
       const { box, list } = groups[kind];
       box.scrollIntoView({ block: 'nearest' });
       const last = items[items.length - 1];
-      const index = randomItems(kind)
-        .filter((item) => item.enabled)
+      const index = projectItems(kind)
+        .filter((item) => inRandom(kind, item))
         .indexOf(last);
       list.children[index]?.scrollIntoView({ block: 'nearest' });
-      if (selecting) selectButton.focus({ preventScroll: true });
+      if (restoreFocus) pickAll.focus({ preventScroll: true });
     }
     const workspace = $('workspace');
     workspace.addEventListener('dragover', (e) => {
@@ -911,24 +927,32 @@ export function mountCards(ui) {
       finishDrag();
       addRandom(kind, items);
     });
-    let choosing = false;
+    let choosing = false,
+      pickingReference = false;
     function showLibrary(type = null) {
-      choosing = !!type;
+      pickingReference = type === 'references';
+      choosing = !!type && !pickingReference;
       picked.clear();
       search.value = '';
       panel.classList.toggle('choosing', choosing);
-      $('libraryHeading').textContent = choosing ? pickTitles[type] + ' из библиотеки' : 'Библиотека';
-      $('libraryKinds').hidden = choosing;
+      $('libraryHeading').textContent = pickingReference
+        ? 'Выберите референс'
+        : choosing
+          ? pickTitles[type] + ' из библиотеки'
+          : 'Библиотека';
+      $('libraryKinds').hidden = !!type;
+      tools.hidden = $('librarySelection').hidden = true;
       setLibraryView(parent.readPref('libraryView', 'cards'));
       setCategory(type || parent.readPref('libraryKind', 'characters'));
       panel.showModal();
       loadShelfPage();
-      if (choosing) search.focus();
     }
+    $('refLibrary').onclick = () => showLibrary('references');
     for (const button of dock.querySelectorAll('[data-pick-library]')) {
       button.onclick = () => showLibrary(button.dataset.pickLibrary);
     }
     function projectIds() {
+      if (category === 'references') return new Set();
       if (category === 'scenes') {
         const active = new Set(
           sceneRows()
@@ -985,10 +1009,12 @@ export function mountCards(ui) {
       search.value = '';
       picked.clear();
       choosing = false;
+      pickingReference = false;
     };
     $('libraryImport').onclick = () => ui.animadex.show(category, choosing);
     $('libraryCreate').onclick = async () => {
       if (category === 'scenes') editLibraryScene({});
+      else if (category === 'references') referenceLibrary.open();
       else if (category === 'poses') standalonePose(true, items);
       else open(category, null, ui.studioModeIndex === 1);
     };
@@ -996,7 +1022,13 @@ export function mountCards(ui) {
     function setCategory(type) {
       if (type !== category) search.value = '';
       category = type;
-      if (!choosing) parent.remember('libraryKind', type);
+      panel.dataset.kind = type;
+      if (!choosing && !pickingReference) parent.remember('libraryKind', type);
+      for (const button of $('libraryKinds').children)
+        button.setAttribute('aria-pressed', String(button.dataset.kind === type));
+      tools.inert = true;
+    }
+    function renderTools(type) {
       $('libraryImport').hidden = !['characters', 'artists'].includes(type);
       const [action, title, description] = sections[type];
       $('libraryCreate').querySelector('span').textContent = action;
@@ -1008,11 +1040,10 @@ export function mountCards(ui) {
       search.placeholder =
         type === 'poses'
           ? 'Поиск по названию'
-          : type === 'artists'
+          : type === 'artists' || type === 'references'
             ? 'Поиск по названию или промпту'
             : 'Поиск по имени или промпту';
-      for (const button of $('libraryKinds').children)
-        button.setAttribute('aria-pressed', String(button.dataset.kind === type));
+      tools.inert = false;
     }
     for (const button of $('libraryKinds').children)
       button.onclick = () => {
@@ -1023,6 +1054,7 @@ export function mountCards(ui) {
     // Older styles may have two prompts. Keep the one the card used for generation.
     const stylePrompt = (card) => card[card.mode] || card.full || card.base || '';
     function shelfInfo(item, existing) {
+      if (category === 'references') return item.recipe.prompt || 'Без промпта';
       if (category === 'poses') return item.cards.map((c) => kindTitle(c.kind)).join(' + ');
       if (category === 'scenes') return [people(item.count), item.prompt].filter(Boolean).join(' · ');
       if ((choosing || !insertMode) && existing) return 'В генерации';
@@ -1031,11 +1063,15 @@ export function mountCards(ui) {
         : item.base;
     }
     function showWelcome(empty) {
-      const focusAction = empty && document.activeElement === search;
+      const focusPicker =
+        tools.hidden && (choosing || pickingReference) && document.activeElement === $('libraryHeading');
+      const focusAction = empty && (focusPicker || document.activeElement === search);
+      tools.hidden = false;
       welcome.hidden = !empty;
       $('libraryCreate').hidden = choosing && !empty;
       $('librarySelection').hidden = !choosing || empty;
       if (focusAction) $('libraryCreate').focus();
+      else if (focusPicker) search.focus();
     }
     function renderShelf() {
       showWelcome(!items.length);
@@ -1047,18 +1083,31 @@ export function mountCards(ui) {
           detail = shelfInfo(item, existing);
         if (q) {
           const fields =
-            category === 'artists'
-              ? [item.name, styleInfo(item), stylePrompt(item)]
-              : [item.name, detail, item.full, item.base, item.negative];
+            category === 'references'
+              ? [item.name, item.recipe.prompt]
+              : category === 'artists'
+                ? [item.name, styleInfo(item), stylePrompt(item)]
+                : [item.name, detail, item.full, item.base, item.negative];
           if (!fields.join(' ').toLowerCase().includes(q)) continue;
         }
         const row = node('div', 'deckRow'),
           button = node('button', 'deckEdit'),
           label = node('span', 'deckLabel');
         button.type = 'button';
-        button.title = item.name + '\n' + detail;
+        const title = category === 'references' && !item.name ? 'Без названия' : item.name;
+        button.title = title + '\n' + detail;
         const thumb = portrait({ ...item, avatar: item.cover || item.avatar });
-        if (category === 'poses') {
+        if (category === 'references') {
+          const img = new Image();
+          img.alt = '';
+          img.loading = 'lazy';
+          img.onerror = () => {
+            img.onerror = null;
+            img.src = cnUrl(item.source);
+          };
+          img.src = '/thumb' + cnUrl(item.source);
+          thumb.replaceChildren(img);
+        } else if (category === 'poses') {
           const pose = item.cards.find((c) => c.kind === 'openpose') || item.cards[0];
           const cover =
             pose.source !== pose.map ? pose : item.cards.find((c) => c.source && c.source !== c.map);
@@ -1076,7 +1125,7 @@ export function mountCards(ui) {
         }
         if (category === 'scenes') thumb.append(node('span', 'libraryBadge', people(item.count)));
         label.append(
-          node('b', '', item.name),
+          node('b', '', title),
           node('span', '', category === 'scenes' ? item.prompt || 'Без промпта' : detail)
         );
         button.append(thumb, label);
@@ -1091,7 +1140,11 @@ export function mountCards(ui) {
           };
         } else
           button.onclick = () => {
-            if (category === 'poses') editControlSet(item);
+            if (pickingReference) {
+              panel.close();
+              ui.references.useReference(item.source);
+            } else if (category === 'references') referenceLibrary.open(item);
+            else if (category === 'poses') editControlSet(item);
             else if (category === 'scenes') inspect(item);
             else open(category, item, insertMode);
           };
@@ -1113,7 +1166,7 @@ export function mountCards(ui) {
         libraryOwner = ui.host.projectId;
         ++libraryVersion;
         removed.clear();
-        endBatch();
+        clearSelection();
         for (const kind of Object.keys(lists)) {
           library[kind] = [];
           draw(kind);
@@ -1135,10 +1188,10 @@ export function mountCards(ui) {
         pid = ui.host.projectId;
       const scroll = shelf.dataset.kind === category ? shelf.scrollTop : 0;
       shelf.dataset.kind = category;
-      showWelcome(false);
+      // Keep the existing layout until we know whether the next section needs a search bar.
       items = [];
       shelf.replaceChildren();
-      message.hidden = false;
+      message.hidden = !tools.hidden && !welcome.hidden;
       message.textContent = 'Загрузка…';
       if (choosing) {
         updateSelection();
@@ -1152,10 +1205,15 @@ export function mountCards(ui) {
           const available = new Set(items.map((item) => item.id));
           for (const id of picked) if (!available.has(id)) picked.delete(id);
         }
+        renderTools(category);
         renderShelf();
         shelf.scrollTop = scroll;
       } catch (e) {
-        if (seq === request) message.textContent = e.message;
+        if (seq !== request || pid !== ui.host.projectId) return;
+        renderTools(category);
+        showWelcome(false);
+        message.hidden = false;
+        message.textContent = e.message;
       }
     }
     let sceneItems = [];
@@ -1164,128 +1222,114 @@ export function mountCards(ui) {
       sceneEmpty = $('plainSceneEmpty');
     // Bulk selection is independent of the enabled flags used by the randomizer.
     const batchBar = $('dockBatch'),
-      selectButton = $('dockSelect'),
       deleteButton = $('dockDelete'),
-      pickAll = $('dockPickAll');
-    const deleteProject = $('dockDeleteProject');
-    function clearBatchRows() {
-      for (const { button, edit } of batch.rows) {
-        button.remove();
-        edit.inert = false;
-      }
-      batch.rows = [];
-    }
-    function endBatch() {
-      if (!batch) return;
-      clearBatchRows();
-      batch = null;
-      dock.classList.remove('selecting');
-      batchBar.hidden = true;
-      selectButton.after(batchBar);
-      selectButton.textContent = 'Выбрать';
-      selectButton.setAttribute('aria-expanded', 'false');
+      deleteProject = $('dockDeleteProject'),
+      pickAll = $('dockPickAll'),
+      addAll = $('dockAddAll'),
+      addPicked = $('dockAddRandom');
+    const canAdd = (row) => !inRandom(batch.kind, row.item);
+    function clearSelection() {
+      if (!batch || batchBar.hidden) return;
+      for (const { pick } of batch.rows) pick.checked = false;
+      updateBatch();
     }
     function updateBatch() {
-      const { rows, library } = batch;
-      const selected = rows.filter((r) => r.selected),
+      const { rows, panel } = batch;
+      const selected = rows.filter((r) => r.pick.checked),
         count = selected.length;
       const saved = selected.filter((r) => r.sources.library.length).length;
       const local = selected.filter((r) => r.sources.project.length).length;
+      dock.classList.toggle('selecting', count > 0);
+      batchBar.hidden = !count;
       $('dockPicked').textContent = 'Выбрано · ' + count;
-      $('dockAddRandom').hidden = library;
-      $('dockAddRandom').disabled = !selected.some((r) => !r.item.enabled);
+      $('dockClear').setAttribute('aria-label', 'Снять выбор · ' + count);
+      addPicked.hidden = insertMode;
+      addPicked.disabled = !selected.some(canAdd);
       deleteProject.hidden = !local;
-      deleteButton.hidden = !!local && !saved;
+      deleteButton.hidden = !saved;
       deleteButton.disabled = !count;
       deleteButton.textContent = 'Удалить из библиотеки';
       deleteProject.textContent = 'Убрать из вкладки' + (saved ? ' · ' + local : '');
       if (local && saved) deleteButton.textContent += ' · ' + saved;
+      const filtered = panel.querySelector('.deckFilter input')?.value.trim();
       pickAll.disabled = !rows.length;
       pickAll.textContent =
-        count && count === rows.length
-          ? 'Снять все'
-          : batch.panel.querySelector('input[type=search]')?.value.trim()
-            ? 'Выбрать найденные'
-            : 'Выбрать все';
+        count && count === rows.length ? 'Снять выбор' : filtered ? 'Выбрать найденные' : 'Выбрать всё';
+      addAll.hidden = insertMode;
+      addAll.disabled = !rows.some(canAdd);
+      addAll.textContent = filtered ? 'Добавить найденные' : 'Добавить всё';
+      addAll.title = filtered
+        ? 'Добавить найденные карточки в рандомайзер'
+        : 'Добавить все карточки в рандомайзер';
     }
-    function setPicked(row, on) {
-      row.selected = on;
-      row.button.setAttribute('aria-pressed', String(on));
-    }
-    function batchRows() {
-      const { list, panel } = batch;
-      clearBatchRows();
+    function batchRows(list) {
+      const panel = list.closest('[role=tabpanel]');
+      if (panel.hidden) return;
+      const rows = [];
       for (const row of list.children) {
-        if (row.hidden) continue;
-        const edit = row.querySelector('.deckEdit,.sceneEdit');
+        let pick = row.querySelector('.dockPick');
+        if (row.hidden) {
+          if (pick) pick.checked = false;
+          continue;
+        }
+        const button = row.querySelector('.deckEdit,.sceneEdit');
         const name =
           row.querySelector('.deckLabel b')?.textContent ||
           row.querySelector('.sceneName')?.value.trim() ||
           row.querySelector('strong')?.textContent ||
           'Без названия';
-        const button = node('button', 'dockPick');
-        button.type = 'button';
-        button.title = name;
-        button.setAttribute('aria-label', name);
-        const entry = { button, edit, name, item: row.dockItem || row, sources: row.sources };
-        if (!batch.library) enableCardDrag(button, batch.kind, entry.item, true, entry);
-        setPicked(entry, false);
-        button.onclick = () => {
-          setPicked(entry, !entry.selected);
-          updateBatch();
-        };
-        edit.inert = true;
-        edit.after(button);
-        batch.rows.push(entry);
+        if (!pick) {
+          const label = node('label', 'dockCheck');
+          pick = node('input', 'dockPick');
+          pick.type = 'checkbox';
+          pick.oninput = (event) => {
+            // A selection is not a change to the scene's generation settings.
+            event.stopPropagation();
+            updateBatch();
+          };
+          label.append(pick);
+          button.before(label);
+        }
+        pick.setAttribute('aria-label', 'Выбрать · ' + name);
+        rows.push({ pick, button, name, item: row.dockItem || row, sources: row.sources });
       }
-      panel.querySelector('.deckTools,.sceneActions').prepend(batchBar);
+      batch = { panel, kind: panel.dataset.kind || 'scenes', rows };
+      const tools = panel.querySelector('.deckTools,.sceneActions');
+      if (batchBar.parentElement !== tools) tools.prepend(batchBar);
       updateBatch();
     }
-    selectButton.onclick = () => {
-      if (batch) {
-        endBatch();
-        return;
-      }
-      const tab = tabs.find((t) => t.getAttribute('aria-selected') === 'true');
-      const panel = $(tab.getAttribute('aria-controls')),
-        kind = panel.dataset.kind || 'scenes';
-      const list = panel.querySelector('.deckRows,#sceneList');
-      if (!list.children.length) {
-        ui.host.notify('Список пуст');
-        return;
-      }
-      fold(false, { save: true });
-      batch = { panel, kind, list, library: insertMode, rows: [] };
-      dock.classList.add('selecting');
-      batchBar.hidden = false;
-      selectButton.textContent = 'Отмена';
-      selectButton.setAttribute('aria-expanded', 'true');
-      batchRows();
-    };
+    function cancelSelection() {
+      clearSelection();
+      pickAll.focus({ preventScroll: true });
+    }
     dock.addEventListener('keydown', (e) => {
-      if (batch && e.key === 'Escape') {
+      if (e.key === 'Escape' && !batchBar.hidden && !e.target.closest('dialog')) {
         e.preventDefault();
-        endBatch();
-        selectButton.focus();
+        cancelSelection();
+      } else if (e.key === 'Enter' && e.shiftKey && !insertMode && e.target.matches('.dockPick:checked')) {
+        e.preventDefault();
+        if (!e.repeat) addPicked.click();
       }
     });
+    $('dockClear').onclick = cancelSelection;
     pickAll.onclick = () => {
-      const select = batch.rows.some((r) => !r.selected);
-      for (const row of batch.rows) setPicked(row, select);
+      const select = batch.rows.some((r) => !r.pick.checked);
+      for (const { pick } of batch.rows) pick.checked = select;
       updateBatch();
     };
+    function addToRandomizer(all) {
+      const items = batch.rows.filter((r) => (all || r.pick.checked) && canAdd(r)).map((r) => r.item);
+      addRandom(batch.kind, items);
+    }
+    addAll.onclick = () => addToRandomizer(true);
+    addPicked.onclick = () => addToRandomizer(false);
     deleteButton.onclick = () => deleteSelected(true);
-    $('dockAddRandom').onclick = () =>
-      addRandom(
-        batch.kind,
-        batch.rows.filter((r) => r.selected).map((r) => r.item)
-      );
     deleteProject.onclick = () => deleteSelected(false);
     async function deleteSelected(fromLibrary) {
       if (!batch || dock.inert) return;
       const { kind, rows } = batch;
       const source = fromLibrary ? 'library' : 'project';
-      const chosen = rows.filter((r) => r.selected && r.sources[source].length);
+      const chosen = rows.filter((r) => r.pick.checked && r.sources[source].length);
       if (!chosen.length) return;
       const targets = chosen.flatMap((row) => row.sources[source]);
       const names =
@@ -1307,7 +1351,7 @@ export function mountCards(ui) {
       )
         return;
       if (batch?.rows !== rows) return;
-      endBatch();
+      clearSelection();
       if (!fromLibrary) {
         if (kind === 'scenes') {
           for (const row of targets) {
@@ -1418,7 +1462,6 @@ export function mountCards(ui) {
     }
     function renderScenes() {
       const target = insertMode ? sceneRowsBox : $('sceneList');
-      if (batch?.list === target) endBatch();
       const scroll = target.scrollTop;
       // Live scene editors hold controls, LoRA and unfinished edits. Render library-only
       // entries as lightweight tiles and mount an editor only when a scene is picked.
@@ -1450,6 +1493,7 @@ export function mountCards(ui) {
       target.append(...rows);
       target.scrollTop = scroll;
       updateCount('scenes');
+      batchRows(target);
       if (!insertMode) return;
       sceneEmpty.hidden = !!rows.length;
       sceneEmpty.textContent = q ? 'Ничего не найдено' : 'Пока нет сцен';
@@ -1479,12 +1523,15 @@ export function mountCards(ui) {
         resolvedRoles = new Map(),
         alternatives = new Map();
       let groupNumber;
-      function choice(container, title, values) {
-        const label = node('label', '', title),
+      function choice(container, title, values, hint) {
+        const field = node('div', 'hintField'),
+          label = node('label', '', title),
           select = node('select', '');
+        label.htmlFor = select.id = container.id + container.childElementCount;
+        if (hint) label.dataset.hint = hint;
         values.forEach((v, i) => select.add(new Option(v, i)));
-        label.append(select);
-        container.append(label);
+        field.append(label, select);
+        container.append(field);
         return select;
       }
       // Resolve each group once, before insertion. The resulting manual series has a fixed prompt.
@@ -1521,7 +1568,7 @@ export function mountCards(ui) {
             if (variants.length < 2) throw Error('Проверьте варианты и роли в сцене.');
             const path = key + '.' + i;
             const title = key.startsWith('negative') ? 'Негативный промпт' : 'Вариант ' + ++groupNumber;
-            const select = choice(roles, title, variants);
+            const select = choice(roles, title, variants, key.startsWith('negative') ? 'negative' : null);
             select.value = alternatives.get(path) || '0';
             select.onchange = () => {
               alternatives.set(path, select.value);
@@ -1538,22 +1585,25 @@ export function mountCards(ui) {
           .replace(/,\s*(?:,\s*)+/g, ', ')
           .replace(/^[,\s]+|[,\s]+$/g, '');
       }
-      function toggle(title, checked) {
-        const label = node('label', 'checkLine'),
+      function toggle(title, checked, hint) {
+        const group = node('div', 'sceneToggle'),
+          label = node('label', 'checkLine'),
           input = node('input', '');
         input.type = 'checkbox';
         input.checked = checked;
+        label.dataset.hint = hint;
         label.append(input, ' ' + title);
-        options.append(label);
+        group.append(label);
+        options.append(group);
         return input;
       }
-      const negative = item.negative?.trim() ? toggle('Негативный промпт', true) : null;
+      const negative = item.negative?.trim() ? toggle('Негативный промпт', true, 'negative') : null;
       const loras = item.loras?.length
-        ? toggle('LoRA × ' + item.loras.length, !readLoras(plainLoras).length)
+        ? toggle('LoRA × ' + item.loras.length, !readLoras(plainLoras).length, 'lora')
         : null;
       if (loras) loras.parentElement.title = item.loras.map((c) => c.id).join(', ');
       const guidance = String(item.guidance ?? '').trim();
-      const cfg = guidance ? toggle('Guidance ' + guidance, false) : null;
+      const cfg = guidance ? toggle('Guidance ' + guidance, false, 'guidance') : null;
       const sets = new Map();
       for (const c of item.controls || []) {
         if (c.enabled === false || !c.source || !c.map) continue;
@@ -1562,13 +1612,19 @@ export function mountCards(ui) {
       }
       const groups = [...sets.values()];
       const control = groups.length
-        ? choice(options, 'ControlNet', [
-            'Без добавления',
-            ...groups.map(
-              (set, i) => 'Набор ' + (i + 1) + ' · ' + set.map((c) => kindTitle(c.kind)).join(' + ')
-            ),
-          ])
+        ? choice(
+            options,
+            'ControlNet',
+            [
+              'Без добавления',
+              ...groups.map(
+                (set, i) => 'Набор ' + (i + 1) + ' · ' + set.map((c) => kindTitle(c.kind)).join(' + ')
+              ),
+            ],
+            'control'
+          )
         : null;
+      mountHints(options);
       sceneOptions = { negative, loras, cfg, control, groups, adapters: item.loras };
       function render() {
         roles.replaceChildren();
@@ -1579,6 +1635,7 @@ export function mountCards(ui) {
           insertText.value = '';
           insertText.value = resolve(item.prompt || '', 'positive');
           sceneOptions.exclusion = negative ? resolve(item.negative, 'negative') : '';
+          mountHints(roles);
           $('libraryNegative').textContent = negative ? 'Негативный промпт\n' + sceneOptions.exclusion : '';
           insertText.readOnly = !!roles.children.length;
           $('plainSceneAdd').disabled = false;
@@ -1852,7 +1909,7 @@ export function mountCards(ui) {
             ? 'Создайте первое окружение.'
             : 'Библиотека пуста. Создайте карточку или импортируйте её через библиотеку.';
         list.scrollTop = 0;
-        if (batch?.list === list) batchRows();
+        batchRows(list);
       };
       bar.append(input);
       list.parentElement.querySelector('.deckTools').append(bar);
@@ -1882,7 +1939,6 @@ export function mountCards(ui) {
     }
     function draw(kind) {
       const list = lists[kind];
-      if (batch?.list === list) endBatch();
       const { bar, input } = filters[kind],
         scroll = list.scrollTop;
       const cards = dockCards(kind);
@@ -1943,7 +1999,7 @@ export function mountCards(ui) {
       scheduleValidation();
     }
     function restore(data) {
-      endBatch();
+      clearSelection();
       for (const kind of Object.keys(decks)) {
         decks[kind] = (data[kind + '_cards'] || []).map((c) => ({ ...c, enabled: c.enabled !== false }));
         // Restored tab drafts can bypass server-side card normalization.
@@ -2599,6 +2655,7 @@ export function mountCards(ui) {
       setMode,
       reloadShelf,
       showLibrary,
+      saveReference: referenceLibrary.fromGallery,
       usesAvatar,
       cardDeleted,
       pickCover,

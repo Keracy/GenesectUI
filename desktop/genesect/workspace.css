@@ -39,6 +39,32 @@ body main #settings{position:static;display:flex;flex-direction:column;max-heigh
 #workspace #negative{height:clamp(76px,9vh,132px);min-height:64px}
 #workspace .cnActions,#workspace .cnToolbar{flex-wrap:wrap}
 #workspace :is(select,input){max-width:100%}
+/* Keep help separate from the label so tapping it never activates the field. */
+.hintField{min-width:0;font:500 13px/1.5 var(--ui)}
+.hintField>label{display:inline}
+#labText .row>.hintField{flex:1 1 124px}
+label[data-hint]{flex:0 1 auto}
+.sceneLevel label{color:inherit}
+.promptTagHeading .hintButton{order:-1;margin-right:auto}
+body:has(#showHints:not(:checked)) :is(.hintButton,.hintPopup){display:none}
+:is(#workspace,#settings,dialog) button.hintButton{
+ position:relative;display:inline-grid;place-items:center;flex:none;
+ min-width:24px;min-height:24px;margin-block:-3px;padding:0;border:0;border-radius:50%;
+ font:600 12px/1 var(--ui);color:var(--muted);background:transparent;cursor:help;
+ interest-delay-start:.25s;interest-delay-end:.2s
+}
+button.hintButton::before{content:"";position:absolute;inset:4px;border:1px solid currentColor;border-radius:50%}
+:is(#workspace,#settings,dialog) button.hintButton:is(:hover,:focus-visible,[aria-expanded=true]){
+ color:var(--accent);background:var(--tint)
+}
+.hintPopup{
+ width:min(304px,calc(100vw - 24px));padding:12px 14px;border:1px solid var(--edge);border-radius:10px;
+ color:var(--text);background:var(--panel);box-shadow:0 6px 24px rgb(0 0 0/.24);
+ font:400 14px/1.5 var(--ui);text-align:left;white-space:normal;letter-spacing:normal;cursor:text;user-select:text
+}
+@supports (position-area:top span-all){
+ .hintPopup{inset:auto;margin:0 8px;position-area:top span-all;justify-self:anchor-center;position-try-fallbacks:flip-block;position-visibility:anchor-visible}
+}
 /* Extend the header hit area into the panel padding without moving its controls. */
 :is(#workspace,#settings) :where(.foldable>.blockHead,.loraPanel>summary,#overrideBox>summary,#batchOverrideBox>summary,#labOverrideBox>summary){
  position:relative;isolation:isolate;
@@ -98,17 +124,26 @@ body{--field-gap:8px}
 #workspace #plainReferences .checkLine{flex:none;margin:0 0 0 auto;cursor:pointer}
 #plainReferences :is(small,p,#refStatus){color:var(--muted);font:13px/1.45 var(--ui)}
 #plainReferences p{margin:8px 0}
+#plainReferences :is(#refAdapterRow,#mossRefModeRow) select{width:100%;margin:5px 0 10px}
+#plainReferences #refLicense{font-size:12px}
 #plainReferences #refError{color:var(--danger)}
 #plainReferences #refError:empty{display:none}
 #plainReferences .refItem{display:grid;grid-template-columns:clamp(72px,24%,112px) minmax(0,1fr);gap:12px;align-items:center;margin:12px 0}
 #plainReferences .refItem img{width:100%;height:100px;border-radius:8px;background:var(--field);object-fit:contain}
 #plainReferences .refItem .row{gap:12px;margin:4px 0 0}
 #plainReferences .refItem .link{padding:3px 0;min-height:26px}
-#plainReferences #refAdd{width:100%;min-height:42px;border:1px dashed var(--edge);margin-top:4px}
+#plainReferences .refTools{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+#plainReferences .refTools button{min-height:40px;padding-inline:10px;flex:1 0 auto}
+#plainReferences #refAdd{border:1px dashed var(--edge)}
+#plainReferences #refLibrary{color:var(--accent)}
+#plainRef #plainZoom{flex:none;background:none;padding:0;border:0;cursor:zoom-in}
+#plainZoom img{display:block}
+#plainRef>div{min-width:0}
+#plainReferenceInfo{white-space:pre-wrap;overflow-wrap:anywhere;max-height:8em;overflow:auto;scrollbar-width:thin}
 #plainReferences.dragging #refAdd{border-color:var(--accent);background:var(--tint)}
-#plainReferences .refWeight{display:flex;align-items:center;gap:12px;margin:12px 0}
-#plainReferences .refWeight input{flex:1;min-width:0;margin:0;padding:0;accent-color:var(--accent);appearance:auto;background:none;border:0;height:22px}
-#plainReferences output{font-variant-numeric:tabular-nums}
+#plainReferences .refWeight{display:grid;grid-template-columns:7em minmax(0,1fr) 2.5em;align-items:center;gap:8px;margin:10px 0}
+#plainReferences .refWeight input{width:100%;min-width:0;margin:0;padding:0;accent-color:var(--accent);appearance:auto;background:none;border:0;height:22px}
+#plainReferences output{font-variant-numeric:tabular-nums;text-align:right}
 #plainTransfer{width:min(440px,94vw);padding:22px;color:var(--text);background:var(--panel);border:1px solid var(--edge);border-radius:14px}
 #plainTransfer h2{font-size:17px}
 #plainTransfer p,#plainTransfer small{color:var(--sub);font:13px/1.45 var(--ui)}
@@ -336,8 +371,16 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 #previewActions #frameUpscale:hover{border-color:var(--accent)}
 #previewActions #frameTrash{padding-inline:9px}
 #studioStage #frameTrash:hover:enabled{color:var(--accent)!important;background:var(--tint)!important;border-color:var(--accent)}
-#studioStrip{position:relative;display:flex;gap:12px;justify-content:safe center;padding:12px 16px;overflow:auto;scrollbar-width:thin;background:var(--bar);border-top:1px solid var(--line)}
-#studioStrip button{position:relative;flex:none;width:clamp(56px,8vh,92px);aspect-ratio:1;border:0;padding:0;min-height:0;overflow:hidden;border-radius:6px}
+#studioStrip{position:relative;display:flex;justify-content:safe center;padding:12px 10px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;background:var(--bar);border-top:1px solid var(--line)}
+#studioStrip::-webkit-scrollbar{display:none}
+#stripTrack{
+ --thumb:clamp(56px,8vh,92px);--step:calc(var(--thumb) + 12px);
+ position:relative;flex:none;width:calc(var(--count) * var(--step));height:var(--thumb)
+}
+#studioStrip button{
+ position:absolute;top:0;left:calc(var(--index) * var(--step) + 6px);width:var(--thumb);height:100%;
+ border:0;padding:0;min-height:0;overflow:hidden;border-radius:6px
+}
 #studioStrip img{display:block;width:100%;height:100%;object-fit:cover}
 #studioStrip span{position:absolute;left:4px;bottom:4px;border-radius:4px;padding:0 4px;color:white;background:#101113cc;font-size:12px}
 #studioStrip button[aria-current=true]{outline:2px solid var(--accent);outline-offset:3px}
@@ -376,7 +419,8 @@ body.videoMode:has(#vidResults:not([hidden])) #studioStage{display:none}
  #previewActions{width:100%;justify-content:center}
  #previewActions button{padding-inline:8px}
 }
-@container(max-width:660px){#frameGallery span{display:none}}
+@container(max-width:820px){#frameGallery span{display:none}}
+@container(max-width:660px){#frameReference span{display:none}}
 @container(max-width:330px){#frameUpscale svg{display:none}}
 @container(max-width:540px){#imageSize{display:none}#stageHead{padding:0 8px;gap:0}#stageTitle{font-size:13px}}
 .widthGrip{grid-row:1;align-self:stretch;width:10px;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;z-index:5;outline:none}
@@ -426,7 +470,8 @@ button:is(.link,.mapLink):enabled:hover{
 #upscaleBrowse button{min-height:28px;width:30px;padding:0;font-size:19px}
 #upscaleForm[inert]{cursor:progress}
 #viewerBar button[aria-haspopup=dialog]{color:var(--accent)}
-@media(max-width:1500px){#viewerBar #frameActions span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}}
+@media(max-width:1650px){#viewerBar #frameActions span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}}
+@media(max-width:800px){#viewerBar{flex-wrap:wrap}}
 #gallery #emptyTrash{white-space:nowrap}
 @media(max-width:940px){
  #galleryTitle{margin-right:auto}
