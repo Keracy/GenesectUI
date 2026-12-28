@@ -2,6 +2,7 @@
 /*
 !/.gitignore
 !/.editorconfig
+!/AGENTS.md
 !/Check.cmd
 !/.github/
 /.github/*
@@ -9,6 +10,7 @@
 /.github/workflows/*
 !/.github/workflows/check.yml
 !/README.md
+!/README.ru.md
 !/assets/
 !/Release.cmd
 !/Genesect-Dev.cmd

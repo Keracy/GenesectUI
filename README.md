@@ -1,3 +1,5 @@
+**English** | [Русский](README.ru.md)
+
 <p align="center">
   <img src="assets/genesect.png" width="72" alt="">
 </p>
@@ -5,239 +7,211 @@
 <h1 align="center">GenesectUI</h1>
 
 <p align="center">
-  <strong>Создавайте иллюстрации и короткие видео на своём компьютере</strong><br>
-  Соберите сцену из карточек, примерьте к ней разные стили и запустите целую серию.
+  <strong>Create illustrations and short videos on your computer</strong><br>
+  Build a scene from cards, try out different styles, and generate a whole series in one go.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Keracy/GenesectUI/releases/latest/download/Genesect-Setup.exe"><img src="assets/download.svg" width="270" height="48" alt="Скачать Genesect для Windows"></a>
+  <a href="https://github.com/Keracy/GenesectUI/releases/latest/download/Genesect-Setup.exe"><img src="assets/download-en.svg" width="270" height="48" alt="Download Genesect for Windows"></a>
 </p>
 
 <p align="center">
-  <a href="#у-меня-есть-только-фраза">Из текста</a> ·
-  <a href="#у-меня-есть-картинка">Из картинки</a> ·
-  <a href="#у-меня-есть-персонаж-как-собрать-серию">Серии</a> ·
-  <a href="#хочу-подобрать-стиль-для-проекта">Стили и LoRA</a> ·
-  <a href="#хочу-вести-несколько-работ-одновременно">Проекты</a> ·
-  <a href="#у-меня-есть-любимый-кадр">Галерея и видео</a>
+  <a href="#start-with-a-prompt">From text</a> ·
+  <a href="#start-with-an-image">From an image</a> ·
+  <a href="#build-a-series-around-a-character">Series</a> ·
+  <a href="#choose-a-style-for-your-project">Styles and LoRAs</a> ·
+  <a href="#work-on-several-projects-at-once">Projects</a> ·
+  <a href="#save-and-animate-your-favorites">Gallery and video</a>
 </p>
 
-![В конструкторе Genesect героиня в маске идёт по узкой улице под дождём. В лужах отражаются неоновые вывески](assets/workspace.png)
+![The Genesect scene builder shows a masked woman walking down a narrow street in the rain. Neon signs reflect in the puddles.](assets/workspace.png)
 
-## У меня есть только фраза
+## Start with a prompt
 
-> Последний трамвай идёт по дну высохшего моря.
+> The last tram crosses the bed of a dried-up sea.
 
-Введите идею в **обычной генерации**. Для начала решите, где стоит зритель. Снаружи он видит крошечный трамвай посреди соляной пустыни. Изнутри — тот же мир глазами пассажира.
+Enter your idea in **Standard generation** (Обычная генерация). First, decide where to put the viewer. From outside, the tram looks tiny against the vast salt flats. From inside, you see the same landscape through a passenger’s eyes.
 
 <p align="center">
-  <img src="assets/showcase/salt.jpg" width="49%" alt="Красный трамвай на белом солончаке, за ним облако пыли и силуэт корабля">
-  <img src="assets/showcase/window.jpg" width="49%" alt="Закат над белой пустыней из окна старого вагона">
-  <br><sub>Снаружи — Anima Aesthetic с LoRA MrPopo · Из вагона — Juggernaut XL</sub>
+  <img src="assets/showcase/salt.jpg" width="49%" alt="A red tram on white salt flats with a cloud of dust and the silhouette of a ship behind it">
+  <img src="assets/showcase/window.jpg" width="49%" alt="Sunset over a white desert seen through the window of an old tram">
+  <br><sub>From outside · Anima Aesthetic with the MrPopo LoRA &nbsp;|&nbsp; From inside · Juggernaut XL</sub>
 </p>
 
-Откройте **«Улучшить промпт»** и закрепите детали, которые хотите сохранить. Помощник предложит освещение, уточнит композицию или подберёт погоду под настроение сцены. Если замысел уже готов, выберите «Перевод в теги». Вы получите английские теги без новых деталей.
+Open **Improve prompt** (Улучшить промпт) and pin the details you want to keep. The assistant can suggest lighting, refine the composition, or choose weather to match the mood. If you already know exactly what you want, choose **Translate to tags** (Перевод в теги) to turn your description into English tags without adding details.
 
-## У меня есть картинка
+## Start with an image
 
-Перетащите её в **Теггер**. Он распознает предметы, обстановку и детали кадра. Отметьте то, что хотите использовать в новой работе. Подборку можно открыть в отдельной вкладке или сохранить как сцену.
+Drag an image into the **Tagger** (Теггер). It identifies objects, the setting, and other details in the shot. Pick the tags you want to reuse, then open the selection in a new tab or save it as a scene.
 
-![Теггер выделяет поезд, мост, снег и закат. Справа можно выбрать нужные детали и создать сцену](assets/tagger.png)
+![The Tagger identifies a train, a bridge, snow, and a sunset. The panel on the right lets you pick details and create a scene.](assets/tagger.png)
 
-На зимней иллюстрации Теггер нашёл поезд, арочный мост и закат. Мы оставили эти три детали, а вместо снега добавили цветущую сакуру. Так у открытки появилась весенняя пара.
+In this winter illustration, the Tagger picked out a train, an arched bridge, and a sunset. We kept all three and swapped the snow for cherry blossoms to make a spring companion to the winter postcard.
 
 <p align="center">
-  <img src="assets/showcase/sakura.jpg" width="100%" alt="Поезд над арками моста в лучах заката, вокруг цветёт сакура">
-  <br><sub>Весенний рейс · Anima Aesthetic с LoRA MrPopo</sub>
+  <img src="assets/showcase/sakura.jpg" width="100%" alt="A train crosses an arched bridge at sunset amid cherry blossoms">
+  <br><sub>Spring journey · Anima Aesthetic with the MrPopo LoRA</sub>
 </p>
 
-### Как сохранить референс
+### Set the pose and composition
 
-Откройте **«Библиотека» → «Референсы»**. Перетащите картинки в окно, вставьте их из буфера обмена или нажмите **«Добавить референс»** и выберите сразу несколько файлов. Переключайтесь между миниатюрами, чтобы указать название и промпт для каждой картинки. Оба поля можно оставить пустыми. Нажмите **«Сохранить все»**, чтобы добавить всю подборку в библиотеку проекта.
+- **Pose.** Start with a photo or place the keypoints yourself in the editor. Tilt the head, raise an arm, or lengthen a stride. Save the pose for future scenes.
+- **Composition.** A depth map tells the model which objects belong in the foreground and which sit farther away. You can keep a street’s perspective while moving the scene to another era.
+- **References.** With compatible models, you can add up to four images and specify which one to use for the character’s appearance, clothing, background, or a particular object. To edit an existing image, select **Source photo** (Исходное фото) and describe the changes.
 
-Нажмите **«Скопировать картинку»** под изображением. В обычной генерации раскройте блок референсов и нажмите **Ctrl+V**. Чтобы открыть промпт в новой вкладке с картинкой для сравнения, нажмите **«Открыть в генерации»**.
+## Build a series around a character
 
-Чтобы использовать саму картинку как вход для MOSS-Image или Krea 2, нажмите **«Из библиотеки»** в блоке референсов обычной генерации. Выбор изображения сохранит текущий промпт и настройки.
+The **Builder** (Конструктор) splits a prompt into cards. Save them in the project library so you can change one part of a scene at a time.
 
-### Как задать позу и расположение объектов
-
-- **Поза.** Возьмите за основу фотографию или расставьте точки в редакторе сами. Измените наклон головы, поднимите руку или сделайте шаг шире. Сохраните позу для следующих сцен.
-- **Композиция.** Карта глубины подскажет, что расположить близко к зрителю, а что оставить вдали. Это удобно, когда хочется сохранить перспективу улицы, но перенести действие в другую эпоху.
-- **Референсы MOSS-Image.** Можно добавить до четырёх изображений и указать, откуда взять внешность, одежду, фон или предмет. Для правки готовой работы выберите «Исходное фото» и опишите, что поменять.
-
-### Как создать новую сцену по портрету в MOSS-Image
-
-В «Обычной генерации» выберите MOSS-Image SFT или Base. Раскройте **«Референсы»** и выберите **«Референс лица · Ref Fast V2»**. При первом запуске нажмите «Скачать адаптер», если он ещё не установлен. Genesect проверит [веса MOSS Ref Fast V2](https://huggingface.co/dawn6666/ComfyUI-MOSS-Ref-Fast) (430 МБ) и сохранит их в `AI_Models/References/MOSS-Image`.
-
-Добавьте один чёткий портрет по плечи. Оставьте вес 1 и опишите новый кадр, например «Поясной портрет женщины в жёлтой куртке на скалистом берегу. Она поворачивается к камере. На заднем плане видны волны». Если в кадре повторяется одежда с портрета, обрежьте фото ближе к лицу, оставив волосы в кадре. Степень сходства зависит от ракурса и размера лица в кадре.
-
-Флажок «Применять» отключает референс без удаления портрета. В режиме «Правка и референсы · MOSS Edit» сохраняется отдельный набор из четырёх изображений. При повторе кадра из галереи восстанавливаются режим, портрет и вес.
-
-### Как сохранить лицо на новой картинке в Krea 2
-
-В «Обычной генерации» выберите Krea 2 Turbo и раскройте **«Референс лица»**. Выберите один адаптер и при необходимости нажмите «Скачать LoRA». Добавьте чёткий портрет одного человека по плечи. В промпте опишите новую сцену, одежду, позу и план съёмки. Для начала подойдут 8 шагов, Guidance 1, Euler и Simple.
-
-- [Identity Edit V2](https://huggingface.co/conradlocke/krea2-identity-edit) использует версию R64. Начните со сходства 2 и веса 1. Для коммерческих проектов нужна [лицензия автора](https://huggingface.co/conradlocke/krea2-identity-edit/blob/main/LICENSE_V2.md).
-- [Krea 2 ReID](https://huggingface.co/yijunwang2/krea2-reid) использует адаптер Rank 32. Начните с веса 1. Если в кадр переходит одежда с фото, обрежьте портрет ближе к лицу, оставив волосы в кадре.
-
-Переключайте адаптеры на одном портрете. Для сравнения задайте один и тот же seed. Снимите флажок «Применять», чтобы вернуться к генерации по тексту. Портрет хранится локально вместе с данными вкладки и используется для повтора из галереи.
-
-## У меня есть персонаж. Как собрать серию?
-
-В **конструкторе** описание разбито на карточки. Сохраните их в библиотеке проекта, чтобы по ходу работы менять только нужную часть сцены.
-
-| Карточка | Что в ней хранить |
+| Card | What to save |
 | --- | --- |
-| **Персонаж** | Внешность, одежду и особые приметы героя |
-| **Сцена** | Действие, выражение лица, ракурс и роли участников |
-| **Окружение** | Место, время суток, погоду и свет |
-| **Стиль** | Манеру рисунка, палитру и любимые художественные приёмы |
+| **Character** | Appearance, clothing, and distinguishing features |
+| **Scene** | Action, facial expressions, camera angle, and each character’s role |
+| **Environment** | Location, time of day, weather, and lighting |
+| **Style** | Drawing style, palette, and favorite techniques |
 
-В одной сцене можно распределить роли между **двумя или тремя персонажами**. Например, один игрок делает ход, а второй обдумывает ответ. Сохраните эту сцену и попробуйте другую пару героев в новом месте.
+You can assign roles to **two or three characters** in a scene. In a game of chess, one player makes a move while the other considers a reply. Save the scene and try a different pair of players in a new setting.
 
 <p align="center">
-  <img src="assets/showcase/chess.jpg" width="49%" alt="Седой волшебник и рыжеволосая девушка за шахматной доской у камина">
-  <img src="assets/showcase/duel.jpg" width="49%" alt="Девушка и робот за шахматной доской на орбитальной станции">
-  <br><sub>Шахматы у камина и на орбитальной станции · WAI Illustrious</sub>
+  <img src="assets/showcase/chess.jpg" width="49%" alt="A gray-haired wizard and a red-haired young woman playing chess by a fireplace">
+  <img src="assets/showcase/duel.jpg" width="49%" alt="A young woman and a robot playing chess on a space station">
+  <br><sub>Chess by the fire and in orbit · WAI Illustrious</sub>
 </p>
 
-### Как перебрать варианты за один запуск
+### Generate variations in one run
 
-В **рандомайзере** вы решаете, что менять от кадра к кадру. Оставьте одного героя и выберите несколько локаций. Или закрепите место действия и подберите для него разные сцены, персонажей и стили.
+In the **Randomizer** (Рандомайзер), you decide what changes between images. Keep one character and choose several locations, or keep the setting and try different scenes, characters, and styles.
 
-![В рандомайзере выбраны одна героиня, одна сцена и шесть окружений. Под кадром видна лента серии](assets/randomizer.png)
+![The Randomizer shows one character, one scene, and six environments selected, with a filmstrip of the series below the preview.](assets/randomizer.png)
 
-Отметьте карточки в нижней панели и нажмите **«В рандомайзер»** или перетащите их в блок **«Для генерации»**. **«Добавить всё»** сразу добавляет карточки текущей вкладки, а **«Выбрать всё»** позволяет сначала снять флажки с лишних. Если вы ввели запрос в поиск, обе команды действуют только на найденные карточки.
+Drag the cards into **For generation** (Для генерации). Click **First frame** (Первый кадр) to test the idea before running the whole series. For each subsequent image, the Randomizer picks a combination from your selection.
 
-Кнопка **«Первый кадр»** позволяет проверить идею до запуска всей серии. Для каждого следующего кадра рандомайзер подберёт сочетание из вашей подборки.
-
-В этих двух кадрах у курьера короткие бирюзовые волосы, лётные очки и белый шарф. Описание героини и позы одинаковое. Меняется место действия.
+In both shots, the courier has short turquoise hair, flight goggles, and a white scarf. We kept her description and pose the same and changed only the setting.
 
 <p align="center">
-  <img src="assets/courier-sky.png" width="49%" alt="Девушка в лётных очках и белом шарфе на палубе воздушного корабля над облаками">
-  <img src="assets/courier-ocean.png" width="49%" alt="Та же героиня у иллюминатора подводной станции, за стеклом проплывает кит">
-  <br><sub>Над облаками · На глубине<br>Anima Aesthetic с LoRA MrPopo</sub>
+  <img src="assets/courier-sky.png" width="49%" alt="A courier in flight goggles and a white scarf on the deck of an airship above the clouds">
+  <img src="assets/courier-ocean.png" width="49%" alt="The same courier at a porthole in an underwater station as a whale swims past">
+  <br><sub>Above the clouds · In the depths<br>Anima Aesthetic with the MrPopo LoRA</sub>
 </p>
 
-## Хочу подобрать стиль для проекта
+## Choose a style for your project
 
-В библиотеке **25 готовых стилей**. Их превью показывают один сюжет, поэтому сразу видно, как меняются линия, цвет и свет. Понравившееся сочетание можно оформить как собственный стиль и использовать во всех сценах проекта.
+The library includes **25 built-in styles**. Each preview uses the same scene, so you can see how the linework, color, and lighting change. Once you find a combination you like, save it as a custom style to reuse across the project.
 
-![Выбор стиля в Genesect. На примере одной сцены можно сравнить акварель, мангу, ар-нуво и другие стили](assets/styles.png)
+![The style picker in Genesect shows the same scene in watercolor, manga, Art Nouveau, and other styles.](assets/styles.png)
 
-Что выбрать для обложки, а что для фона в игре? Попробуйте несколько стилей на одной сцене. Мы попросили **WAI Illustrious** нарисовать маяк на скалах у моря. Во всех шести кадрах меняли только описание стиля.
+Which style would work for a cover? Which would suit a game background? Try a few on the same scene. We asked **WAI Illustrious** to draw a lighthouse on a rocky coast. Only the style description changed across these six images.
 
 <p align="center">
-  <img src="assets/showcase/pixel.jpg" width="32%" alt="Маяк на скалах в стиле «Пиксель-арт»">
-  <img src="assets/showcase/ukiyo.jpg" width="32%" alt="Маяк на скалах в стиле «Укиё-э»">
-  <img src="assets/showcase/stained.jpg" width="32%" alt="Маяк на скалах в стиле «Витражная рамка»">
-  <br><sub>Пиксель-арт · Укиё-э · Витражная рамка</sub>
+  <img src="assets/showcase/pixel.jpg" width="32%" alt="A lighthouse on the cliffs in pixel art">
+  <img src="assets/showcase/ukiyo.jpg" width="32%" alt="A lighthouse on the cliffs in the style of a ukiyo-e print">
+  <img src="assets/showcase/stained.jpg" width="32%" alt="A lighthouse on the cliffs framed in stained glass">
+  <br><sub>Pixel art · Ukiyo-e · Stained glass frame</sub>
 </p>
 
 <p align="center">
-  <img src="assets/showcase/inkcolor.jpg" width="32%" alt="Маяк на скалах в стиле «Акварель»">
-  <img src="assets/showcase/poster.jpg" width="32%" alt="Маяк на скалах в стиле «Шелкография»">
-  <img src="assets/showcase/paint.jpg" width="32%" alt="Маяк на скалах в стиле «Масло»">
-  <br><sub>Акварель · Шелкография · Масло</sub>
+  <img src="assets/showcase/inkcolor.jpg" width="32%" alt="A watercolor of a lighthouse on the cliffs">
+  <img src="assets/showcase/poster.jpg" width="32%" alt="A screen print of a lighthouse on the cliffs">
+  <img src="assets/showcase/paint.jpg" width="32%" alt="An oil painting of a lighthouse on the cliffs">
+  <br><sub>Watercolor · Screen print · Oil painting</sub>
 </p>
 
-### Как понять, что меняет LoRA
+### What does a LoRA change?
 
-**«Тест LoRA»** позволяет сравнить несколько дополнений или попробовать разную силу одного эффекта. Добавьте контрольный кадр без LoRA, чтобы увидеть исходный рисунок модели.
+Use **LoRA test** (Тест LoRA) to compare several LoRAs or try different strengths of the same one. Include a baseline image without a LoRA to see what the model produces on its own.
 
-Здесь одна модель, **Anima Aesthetic**, и одно описание певицы. Мы меняли только LoRA. Сравните блики на бархате, тени на лице и свет за спиной.
+We used one model, **Anima Aesthetic**, and the same prompt for a singer in all four portraits. Only the LoRA changed. Compare the highlights on the velvet, the shadows on her face, and the light behind her.
 
 <p align="center">
-  <img src="assets/showcase/voice0.jpg" width="23%" alt="Джазовая певица с красным цветком у винтажного микрофона, исходная модель">
-  <img src="assets/showcase/voice1.jpg" width="23%" alt="Портрет певицы с LoRA MrPopo">
-  <img src="assets/showcase/voice2.jpg" width="23%" alt="Портрет певицы с LoRA Semi Realistic Anima">
-  <img src="assets/showcase/voice3.jpg" width="23%" alt="Портрет певицы с LoRA Niji Aesthetic">
-  <br><sub>Слева направо — без LoRA, MrPopo, Semi Realistic Anima и Niji Aesthetic</sub>
+  <img src="assets/showcase/voice0.jpg" width="23%" alt="A jazz singer with a red flower at a vintage microphone, generated without a LoRA">
+  <img src="assets/showcase/voice1.jpg" width="23%" alt="Portrait of the singer with the MrPopo LoRA">
+  <img src="assets/showcase/voice2.jpg" width="23%" alt="Portrait of the singer with the Semi Realistic Anima LoRA">
+  <img src="assets/showcase/voice3.jpg" width="23%" alt="Portrait of the singer with the Niji Aesthetic LoRA">
+  <br><sub>From left to right — no LoRA, MrPopo, Semi Realistic Anima, and Niji Aesthetic</sub>
 </p>
 
-### А если сменить саму модель?
+### What if you change the model?
 
-Откройте описание в нескольких вкладках и выберите для каждой свою модель. В этом сравнении у всех четырёх одна задача — белая лиса в красном шарфе на ступенях храма в сумерках. Дополнительные LoRA отключены.
+Open the same prompt in several tabs and choose a different model in each. We gave all four models the same subject, a white fox in a red scarf on the steps of a shrine at dusk. We turned off all additional LoRAs.
 
 <p align="center">
-  <img src="assets/showcase/fox-a.jpg" width="23%" alt="Белая лиса у храма в версии Anima Aesthetic">
-  <img src="assets/showcase/fox-w.jpg" width="23%" alt="Белая лиса у храма в версии WAI Illustrious">
-  <img src="assets/showcase/fox-n.jpg" width="23%" alt="Белая лиса у храма в версии Nova 3DCG">
-  <img src="assets/showcase/fox-j.jpg" width="23%" alt="Белая лиса у храма в версии Juggernaut XL">
+  <img src="assets/showcase/fox-a.jpg" width="23%" alt="A white fox at a shrine, drawn by Anima Aesthetic">
+  <img src="assets/showcase/fox-w.jpg" width="23%" alt="A white fox at a shrine, drawn by WAI Illustrious">
+  <img src="assets/showcase/fox-n.jpg" width="23%" alt="A white fox at a shrine, drawn by Nova 3DCG">
+  <img src="assets/showcase/fox-j.jpg" width="23%" alt="A white fox at a shrine, drawn by Juggernaut XL">
   <br><sub>Anima Aesthetic · WAI Illustrious · Nova 3DCG · Juggernaut XL</sub>
 </p>
 
-Anima оставила лису в глубине кадра и наполнила лес туманом. WAI выделила силуэт на фоне яркой лестницы. У Nova взгляд притягивает подсветка ворот, а у Juggernaut видны даже мох на камнях и пушистый хвост.
+Anima placed the fox farther back and filled the forest with mist. WAI set its silhouette against brightly lit steps. In Nova’s version, the glow around the gate draws the eye. Juggernaut picked out the moss on the stones and the soft fur of the fox’s tail.
 
-В **Хабе моделей** найдите нужную модель на Civitai или Hugging Face и установите её прямо из Genesect. А в **Animadex** можно найти персонажа по имени или выбрать стиль художника и добавить карточку в библиотеку проекта.
+Open the **Model Hub** (Хаб моделей) to search Civitai or Hugging Face and install models directly from Genesect. In **Animadex**, you can look up a character by name or choose an artist’s style and add the card to your project library.
 
-## Хочу вести несколько работ одновременно
+## Work on several projects at once
 
-Заведите отдельные **проекты** для комикса, игры и серии открыток. У каждого будет своя библиотека. Внутри проекта откройте вкладки для обложки, портретов и фонов. Черновики сохраняются автоматически.
+Create separate **projects** for a comic, a game, and a series of postcards. Each gets its own library. Within a project, open tabs for the cover, portraits, and backgrounds. Genesect saves drafts automatically.
 
-### Четыре героя для четырёх проектов
+### Four characters for four projects
 
-Для страницы манги важен силуэт, для спортивного постера — движение, а на крупном портрете хочется разглядеть даже вышивку на одежде. Сохраните для каждого проекта свой стиль и набор дополнений.
-
-<p align="center">
-  <img src="assets/showcase/storm.jpg" width="23%" alt="Монохромный портрет самурая под навесом в дождь">
-  <img src="assets/showcase/flight.jpg" width="23%" alt="Скейтбордистка в прыжке над городом">
-  <img src="assets/showcase/lantern.jpg" width="23%" alt="Волшебница со светящимся фонарём в сумеречном лесу">
-  <img src="assets/showcase/eagle.jpg" width="23%" alt="Пожилой беркутчи и его орёл в снежных горах">
-  <br><sub>Манга · Спортивный постер · Книжная иллюстрация · Портрет</sub>
-</p>
-
-У первых трёх работ одна основа — **WAI Illustrious**. Для самурая взяли графику Takayanagi Katsuya, для прыжка на скейте — Dynamic Pose, для светящихся деталей на шляпе — Add Micro Details. Беркутчи с орлом нарисован на **Anima Aesthetic** с Semi Realistic Anima.
-
-### От эскиза к объёмному персонажу
-
-Попробуйте **Nova 3DCG**, если хотите увидеть, как будет выглядеть персонаж в мультфильме или игре. Опишите материалы и свет. У механического краба блики собираются на латуни и стекле, а у панды утреннее солнце подсвечивает шерсть.
+A manga page needs a strong silhouette. A sports poster needs a sense of motion. In a close-up portrait, you might want to see every stitch of embroidery. Save a style and a set of LoRAs for each project.
 
 <p align="center">
-  <img src="assets/showcase/crab.jpg" width="49%" alt="Маленький механический краб на фоне часового механизма под стеклом">
-  <img src="assets/showcase/bakery.jpg" width="49%" alt="Красная панда в белом колпаке и зелёном фартуке готовит тесто">
-  <br><sub>Хранитель времени · Булочная на углу</sub>
+  <img src="assets/showcase/storm.jpg" width="23%" alt="Monochrome portrait of a samurai sheltering under an awning in the rain">
+  <img src="assets/showcase/flight.jpg" width="23%" alt="A skateboarder mid-jump above the city">
+  <img src="assets/showcase/lantern.jpg" width="23%" alt="A sorceress holding a glowing lantern in a forest at dusk">
+  <img src="assets/showcase/eagle.jpg" width="23%" alt="An elderly eagle hunter with his eagle in the snowy mountains">
+  <br><sub>Manga · Sports poster · Book illustration · Portrait</sub>
 </p>
 
-Пока Genesect рисует одну серию, можно подготовить следующую и добавить её в **очередь**. В предпросмотре видно, как проявляются детали. Если результат уже нравится, нажмите **«Завершить кадр»**. Genesect сохранит изображение на ближайшем шаге и продолжит очередь.
+The first three images all use **WAI Illustrious**. We chose Takayanagi Katsuya for the samurai’s linework, Dynamic Pose for the skateboarder’s jump, and Add Micro Details for the glowing accents on the sorceress’s hat. For the hunter and his eagle, we paired **Anima Aesthetic** with Semi Realistic Anima.
 
-## У меня есть любимый кадр
+### From sketch to 3D character
 
-В **галерее** отметьте лучшие работы звёздочкой, чтобы потом выбрать из них финальную версию.
-
-- **«Повторить»** вернёт описание и настройки кадра в редактор. Можно поменять одну деталь и запустить новый вариант.
-- **«В референсы»** сохранит копию картинки и её промпт в библиотеке проекта. Эта кнопка есть и под предпросмотром. Если удалить кадр из галереи, референс останется.
-- **Upscale** создаст увеличенную копию. Оригинал останется в галерее. Для серии можно выбрать сразу несколько изображений.
-- **«В видео»** сделает иллюстрацию первым кадром ролика. Опишите, что придёт в движение и куда направится камера.
-
-### Что оживить в первом кадре?
+Try **Nova 3DCG** to see how a character might look in an animated film or a game. Describe the materials and lighting in your prompt. Light glints off the mechanical crab’s brass and glass, while morning sunlight catches the panda’s fur.
 
 <p align="center">
-  <img src="assets/showcase/whale.jpg" width="100%" alt="Кит в звёздном небе над горным городком">
-  <br><sub>По ту сторону крыш · Anima Aesthetic с LoRA Niji Aesthetic</sub>
+  <img src="assets/showcase/crab.jpg" width="49%" alt="A small mechanical crab in front of clockwork gears under glass">
+  <img src="assets/showcase/bakery.jpg" width="49%" alt="A red panda in a white chef’s hat and green apron preparing dough">
+  <br><sub>The timekeeper · The corner bakery</sub>
 </p>
 
-> Кит медленно взмахивает хвостом. Золотая пыль оседает на крышах. Камера поднимается над городом вслед за китом.
+While Genesect generates one series, you can prepare the next and add it to the **queue**. Watch the details emerge in the preview. If you like what you see, click **Finish frame** (Завершить кадр). Genesect saves the image at the next step and moves on to the next item in the queue.
 
-Можно начать и с движения камеры. На ралли ведите камеру за машиной, пока клубы пыли заполняют кадр. На далёкой планете медленно отступайте, пока космонавт не превратится в крошечную точку среди дюн.
+## Save and animate your favorites
+
+Star your best images in the **gallery** to make it easier to choose a final version later.
+
+- **Repeat** (Повторить) brings the prompt and settings back into the editor. Change one detail and generate a new version.
+- **Upscale** creates a larger copy and keeps the original in the gallery. You can select several images at once to upscale a series.
+- **Send to video** (В видео) uses your illustration as the first frame of a clip. Describe what moves and where the camera goes.
+
+### What should move in the first shot?
 
 <p align="center">
-  <img src="assets/showcase/rally.jpg" width="49%" alt="Раллийная машина в клубах красной пыли">
-  <img src="assets/showcase/moon.jpg" width="49%" alt="Космонавт среди чёрных дюн на закате">
-  <br><sub>Два стартовых кадра для видео · Juggernaut XL</sub>
+  <img src="assets/showcase/whale.jpg" width="100%" alt="A whale in a starry sky above a mountain town">
+  <br><sub>Beyond the rooftops · Anima Aesthetic with the Niji Aesthetic LoRA</sub>
 </p>
 
-### А если начать сразу с видео?
+> The whale slowly sweeps its tail. Golden dust settles on the rooftops. The camera rises above the town, following the whale.
 
-В режиме **«Из текста»** задайте сцену и движение в одном описании. Вернёмся к трамваю из первой строки.
+You can also start with the camera move. At a rally, track the car as clouds of dust fill the frame. On a distant planet, slowly pull back until the astronaut becomes a tiny speck among the dunes.
 
-> Камера скользит над потрескавшейся солью и догоняет трамвай. За последним вагоном тянется золотой шлейф пыли. В окнах загорается свет.
+<p align="center">
+  <img src="assets/showcase/rally.jpg" width="49%" alt="A rally car surrounded by clouds of red dust">
+  <img src="assets/showcase/moon.jpg" width="49%" alt="An astronaut among black dunes at sunset">
+  <br><sub>Two opening frames for video · Juggernaut XL</sub>
+</p>
 
-Готовый ролик можно сохранить в MP4. Генерация видео пока в бета-версии.
+### Can I start with video?
+
+In **From text** mode (Из текста), describe the scene and the motion in a single prompt. Let’s return to the tram from the opening scene.
+
+> The camera glides over cracked salt and catches up with the tram. A golden trail of dust follows the last car. Lights come on in the windows.
+
+You can save the finished clip as an MP4. Video generation is still in beta.
 
 ---
 
 <p align="center">
-  <strong>С чего начнётся ваша первая сцена?</strong><br><br>
-  <a href="https://github.com/Keracy/GenesectUI/releases/latest/download/Genesect-Setup.exe"><img src="assets/download.svg" width="270" height="48" alt="Скачать Genesect для Windows"></a>
+  <strong>How will your first scene begin?</strong><br><br>
+  <a href="https://github.com/Keracy/GenesectUI/releases/latest/download/Genesect-Setup.exe"><img src="assets/download-en.svg" width="270" height="48" alt="Download Genesect for Windows"></a>
 </p>
