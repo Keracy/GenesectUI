@@ -406,6 +406,8 @@ class InstallerTest(unittest.TestCase):
 
         payload = set(build.application())
         self.assertIn("desktop/dist/genesect_contracts.py", payload)
+        for node in ("cuda_memory", "krea_amd", "moss_amd"):
+            self.assertIn(f"desktop/dist/genesect_nodes/{node}.py", payload)
         self.assertIn("desktop/dist/genesect_nodes/moss_ref_fast.py", payload)
         for directory in ("comfyui-krea2edit", "ComfyUI-Krea2-Ostris-Edit"):
             for name in ("__init__.py", "LICENSE.txt"):
@@ -417,10 +419,14 @@ class InstallerTest(unittest.TestCase):
             self.assertIn("desktop/dist/genesect/editor/" + module.name, payload)
         self.assertFalse(any(path.startswith("desktop/tests/") for path in payload))
 
-    @unittest.skipUnless((setup.HERE / 'out/Genesect-Setup.exe').is_file(), "Requires a built installer")
     def test_runtime_payload(self):
-        with ZipFile(setup.HERE / 'out/Genesect-Setup.exe') as exe, \
-                exe.open('runtime.zip') as stream, ZipFile(stream) as archive:
+        version = json.loads((setup.HERE.parent / "desktop/package.json").read_text(encoding="utf-8"))["version"]
+        path = setup.HERE / "out" / ("v" + version) / "Genesect-Setup.exe"
+        if not path.is_file():
+            path = setup.HERE / "out/Genesect-Setup.exe"
+        if not path.is_file():
+            self.skipTest("Requires a built installer")
+        with ZipFile(path) as exe, exe.open('runtime.zip') as stream, ZipFile(stream) as archive:
             names = set(archive.namelist())
             self.assertFalse(any('/UnslothBatch/' in s or '/user/' in s or
                                  '/.git/' in s or '/backups/' in s or

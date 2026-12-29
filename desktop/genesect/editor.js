@@ -15,6 +15,7 @@ import { mountGallery } from './editor/gallery.js';
 import { mountControls } from './editor/controls.js';
 import { mountReferences } from './editor/references.js';
 import { mountLab } from './editor/lab.js';
+import { mountRetouch } from './editor/retouch.js';
 import { mountVideo } from './editor/video.js';
 import { $ } from './editor/dom.js';
 const config = JSON.parse(document.getElementById('editorConfig').textContent);
@@ -111,12 +112,14 @@ function values(ids) {
 const globalLoras = $('globalLoras');
 const hiresLoras = $('hiresLoras'),
   upscaleLoras = $('upscaleLoras');
+const rtLoras = $('rtLoras');
 const plainLoras = $('plainLoras'),
   plainHiresLoras = $('plainHiresLoras'),
   labHiresLoras = $('labHiresLoras');
 const styleOptions = $('styleOptions');
 const plainPanel = (row) =>
   row === styleOptions ||
+  row === rtLoras ||
   row === plainLoras ||
   row === plainHiresLoras ||
   row === labHiresLoras ||
@@ -127,6 +130,7 @@ const loraPanels = () => [
   globalLoras,
   hiresLoras,
   upscaleLoras,
+  rtLoras,
   plainLoras,
   plainHiresLoras,
   labHiresLoras,
@@ -221,10 +225,12 @@ function updateLoraPanel(row) {
     const id = el.dataset.id,
       title = el.querySelector('strong');
     used.add(id);
-    const incompatible = source?.loras.find((l) => l.id === id)?.incompatible;
-    title.title = incompatible || '';
-    const missing = source && !loading && !source.loras.some((l) => l.id === id);
-    title.textContent = id + (incompatible ? ' · несовместима' : missing ? ' · нет в списке' : '');
+    const item = source?.loras.find((l) => l.id === id);
+    const incompatible = item?.incompatible;
+    const label = row === rtLoras && item?.display_name ? item.display_name : id;
+    title.title = incompatible || (label !== id ? id : '');
+    const missing = source && !loading && !item;
+    title.textContent = label + (incompatible ? ' · несовместима' : missing ? ' · нет в списке' : '');
     title.classList.toggle('problem', !!missing || !!incompatible);
   }
   if (row !== globalLoras) {
@@ -233,7 +239,7 @@ function updateLoraPanel(row) {
         ? $('hiresLoraBlock').querySelector('.loraSummary')
         : panel.querySelector('summary > span:last-child');
     summary.title = [...used].join(', ');
-    summary.textContent = used.size ? ' · ' + summary.title : '';
+    summary.textContent = used.size ? ' · ' + (row === rtLoras ? used.size : summary.title) : '';
   }
   const items = source?.loras || [];
   const listed = row === styleOptions ? items : items.filter((l) => !l.incompatible);
@@ -356,6 +362,7 @@ function initLoras(row, loras) {
   const picker = panel.querySelector('select');
   if (row === globalLoras) picker.setAttribute('aria-label', 'Доступные общие LoRA');
   if (row === styleOptions) picker.setAttribute('aria-label', 'Доступные LoRA стиля');
+  if (row === rtLoras) picker.setAttribute('aria-label', 'Доступные LoRA редактора');
   if (row === plainLoras) picker.setAttribute('aria-label', 'Доступные LoRA первого прохода');
   if (isHiresPanel(row)) picker.setAttribute('aria-label', 'Доступные LoRA для Upscale');
   for (const l of loras) appendLora(row, l);
@@ -441,6 +448,7 @@ const {
 initLoras(globalLoras, []);
 initLoras(hiresLoras, []);
 initLoras(upscaleLoras, []);
+initLoras(rtLoras, []);
 initLoras(plainLoras, []);
 initLoras(plainHiresLoras, []);
 initLoras(labHiresLoras, []);
@@ -867,6 +875,7 @@ async function refreshEngine(retries = 0) {
     selectItems('sampler', c.samplers, $('sampler').value);
     selectItems('scheduler', c.schedulers, $('scheduler').value);
     updateEngineSummaries();
+    retouch.syncModel();
     const ok =
       c.checkpoints.includes($('checkpoint').value) &&
       c.schedulers.includes($('scheduler').value) &&
@@ -1619,6 +1628,7 @@ async function poll() {
   }
 }
 const galleryUI = mountGallery({
+  editPicture: (picture) => retouch.fromPicture(picture),
   token,
   saveReference: (picture) => cardDeck.saveReference(picture),
   readLoras,
@@ -1690,7 +1700,7 @@ let manualSending = false,
   recipeVersion = 0,
   plainInitialized = false;
 const sourceFrames = {};
-const modeButtons = [$('randomTab'), $('manualTab'), $('labTab'), $('videoTab')];
+const modeButtons = [$('randomTab'), $('manualTab'), $('labTab'), $('videoTab'), $('retouchTab')];
 function switchMode(mode) {
   const current = modeButtons[Number(mode)],
     lab = current === $('labTab'),
@@ -1704,7 +1714,9 @@ function switchMode(mode) {
   $('labPanel').hidden = $('labLaunch').hidden = !lab;
   const isVideo = current === $('videoTab'),
     wasVideo = !$('videoPanel').hidden;
-  $('plainLaunch').hidden = lab || isVideo;
+  const editing = current === $('retouchTab');
+  retouch.show(editing);
+  $('plainLaunch').hidden = lab || isVideo || editing;
   $('videoPanel').hidden = $('vidLaunch').hidden = !isVideo;
   document.body.classList.toggle('videoMode', isVideo);
   if (isVideo && !wasVideo) videoUI.show();
@@ -1717,7 +1729,7 @@ function switchMode(mode) {
     if (!$('labRows').children.length) addVariant();
     if (!catalog) loadLoras();
     labSummary();
-  } else if (!isVideo && manual && !plainInitialized) fillManual({});
+  } else if (!editing && !isVideo && manual && !plainInitialized) fillManual({});
   if (!manual) for (const id of editorIds) measure(id);
   studioMode(Number(mode));
 }
@@ -2514,7 +2526,33 @@ const { cardDeck } = mountCards({
   },
   token,
 });
+const retouch = mountRetouch({
+  engineValues,
+  modelMissing: (name) => engineCatalog && !engineCatalog.checkpoints.includes(name),
+  restoreModel(engine) {
+    if (!engine?.checkpoint) return;
+    const active = engineValues();
+    if (Object.keys(engine).every((key) => key === 'backend' || engine[key] === active[key])) return;
+    // Apply the frame to this tab without changing defaults for new tabs.
+    restoreEngine(engine, { includeSampler: true });
+    refreshEngine();
+  },
+  readLoras: () => readLoras(rtLoras),
+  initLoras: (entries) => initLoras(rtLoras, entries),
+  token,
+  call,
+  cnUrl,
+  connection,
+  applyTask,
+  pictureUrl,
+  switchMode,
+  openGallery,
+  get host() {
+    return host;
+  },
+});
 const workspace = mountWorkspace({
+  retouch,
   references,
   showPlainSource,
   fillReference,

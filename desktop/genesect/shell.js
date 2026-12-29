@@ -124,6 +124,7 @@ const imageTargets = {
   '#taggerPage': 'Теггер',
   '#poseMaker': 'Редактор позы',
   '.cnCard': 'ControlNet',
+  '#rtDesk': 'Редактор',
   '#vidDrop': 'Исходный кадр видео',
 };
 const imageSelectors = Object.keys(imageTargets);
@@ -960,7 +961,7 @@ function choose(tab) {
 }
 // Numbers describe the open tabs in visual order. Queue ownership uses the stable tab id.
 function renumberTabs() {
-  const names = ['Рандомайзер', 'Генерация', 'Тест LoRA', 'Видео'];
+  const names = ['Рандомайзер', 'Генерация', 'Тест LoRA', 'Видео', 'Редактор'];
   const counts = new Map();
   for (const t of tabs) {
     const number = (counts.get(t.mode) || 0) + 1;

@@ -64,7 +64,14 @@ class QueueTest(unittest.TestCase):
         self.calls = []
         self.gate = threading.Event()
         self.gate.set()
+        # Exercise the actual SDXL preflight without relying on an installed checkpoint.
+        home = Path(temp.name) / "ComfyUI"
+        model = home / "models/checkpoints" / app.comfy.DEFAULT
+        model.parent.mkdir(parents=True)
+        header = b'{"a.attn2.to_k.weight":{"shape":[640,2048]},"a.conv_in.weight":{"shape":[320,4,3,3]}}'
+        model.write_bytes(len(header).to_bytes(8, "little") + header)
         for target, name, value in [
+            (app.comfy, "HOME", home),
             (app, "ROOT", Path(temp.name)),
             (app, "JOBS", app.GenerationQueue()), (app, "RESULTS", {}),
             (app.comfy, "choices", lambda *_: ["euler_ancestral", "second"]),
@@ -104,6 +111,64 @@ class QueueTest(unittest.TestCase):
     def submit(self, prompt, **kwargs):
         data = dict(w=1024, h=1024, prompt=prompt, tab_id=prompt, sampler="euler_ancestral")
         return app.command("/manual/start", {**data, **kwargs})
+
+    def test_editor_adapters_follow_the_sampling_pass(self):
+        image = app.Image.new("RGB", (512, 512), "white")
+        key = app.store_preview(app.retouch.png(image))
+        adapters = [dict(id="base", weight="0.7", trigger="ink"), dict(id="detail", weight="0.3")]
+        for tool in app.retouch.TOOLS:
+            with self.subTest(tool=tool):
+                edit = dict(tool=tool, source=key, map=key, feather=31, strength=.6,
+                            left=64, top=0, right=0, bottom=0)
+                data = dict(prompt="fox", architecture="sdxl", retouch=edit, loras=adapters,
+                            denoise=.2, scale=1.5, upscaler="lanczos")
+                queue = app.retouch_queue(data)
+                row = queue["images"][0]
+                self.assertEqual(row["loras"], [dict(id="base", weight=.7), dict(id="detail", weight=.3)])
+                self.assertEqual(row["prompt"], "fox, ink")
+                self.assertEqual(queue["options"]["retouch"].get("feather"), 31 if tool == "inpaint" else None)
+                if tool == "upscale":
+                    plain = app.retouch_queue(dict(data, denoise=0))["images"][0]
+                    self.assertFalse(plain.get("loras"))
+                    self.assertEqual(plain["prompt"], "fox")
+
+    def test_outpaint_masks_each_region_and_exports_only_one_frame(self):
+        image = app.Image.new("RGB", (1728, 1024), "navy")
+        key = app.store_preview(app.retouch.png(image))
+        edit = dict(tool="outpaint", source=key, strength=.95, left=128, top=0, right=128, bottom=0)
+        regions = []
+
+        def fake_region(data, progress, *, original):
+            size = tuple(map(int, data["size"].split("x")))
+            regions.append((size, data["seed"], data["retouch"]["strength"], bool(data["_edit_mask"])))
+            return app.retouch.png(app.Image.new("RGB", size, "navy")), None
+
+        with patch.object(app.comfy, "render", side_effect=fake_region):
+            self.submit("garden", retouch=edit, architecture="sdxl", seed=102)
+            self.wait_idle()
+        self.assertEqual(len(regions), 2)
+        self.assertEqual(regions[0], ((1280, 1024), 102, .95, True))
+        self.assertEqual(regions[1], ((1280, 1024), 103, .95, True))
+        images = list((app.ROOT / "Images").rglob("*.png"))
+        self.assertEqual(len(images), 1)
+        with app.Image.open(images[0]) as result:
+            self.assertEqual(result.size, (1984, 1024))
+
+    def test_editor_result_survives_other_jobs_on_the_same_tab(self):
+        image = app.Image.new("RGB", (333, 445), "green")
+        key = app.store_preview(app.retouch.png(image))
+        edit = dict(tool="img2img", source=key, strength=.42)
+        with patch.object(app.comfy, "render", return_value=(app.retouch.png(image), None)) as render:
+            job = self.submit("garden", count=3, retouch=edit, architecture="sdxl")["accepted"]
+            self.wait_idle()
+            self.assertEqual(job["total"], 1)
+            self.assertIn("original", render.call_args.kwargs)
+        self.submit("garden")
+        self.wait_idle()
+        state = app.task_status(dict(tab_id="garden"))
+        self.assertEqual(state["tab_edit"]["id"], job["id"])
+        self.assertNotEqual(state["tab_edit"]["picture"], state["tab_result"])
+        self.assertIsNone(app.task_status(dict(tab_id="other"))["tab_edit"])
 
     def test_pair_decodes_once_per_frame_in_gallery_order(self):
         steps = []
@@ -408,7 +473,58 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(recipe["prompt"], "garden, sky, sunlight")
         self.assertEqual(recipe["manual_prompt"], "garden, sky")
         self.assertEqual(recipe["loras"][0]["trigger"], "sunlight")
+        editor = app.frame_recipe(dict(frame, for_editor=True))
+        self.assertEqual(editor["prompt"], "garden, sky")
+        self.assertEqual(editor["loras"], [dict(id="style", weight=1, trigger="sunlight")])
         self.assertEqual(recipe["prompt_parts"], parts)
+
+    def test_editor_imports_only_the_rendered_pass_and_matches_files(self):
+        with patch.object(app, "verify_upscale"):
+            self.submit("garden", tab_id="manual", mode="upscale", scale=1.5, denoise=.3,
+                        loras=[dict(id="base", weight=.7)], replace_loras=True,
+                        hires_loras=[dict(id="detail", weight=.4)], refine_prompt="sunlit garden")
+            self.wait_idle()
+        frame = app.command("/studio/frames", dict(tab_id="manual"))["frames"][0]
+        recipe = app.frame_recipe(dict(frame, for_editor=True))
+        self.assertEqual(recipe["prompt"], "sunlit garden")
+        self.assertEqual(recipe["engine"]["checkpoint"], app.comfy.DEFAULT)
+        self.assertEqual(recipe["engine"]["sampler"], "euler_ancestral")
+        self.assertEqual(recipe["loras"], [dict(id="detail", weight=.4)])
+        self.assertEqual(app.frame_recipe(frame)["loras"], [dict(id="base", weight=.7)])
+        path = app.gallery_file(frame["series"], frame["file"])
+        self.assertEqual(app.uploaded_recipe(path.name, path.read_bytes()), recipe)
+        self.assertIsNone(app.uploaded_recipe(path.name, b"x" * path.stat().st_size))
+
+    def test_editor_model_metadata(self):
+        row = dict(prompt="snow", sampler="euler")
+        opts = dict(checkpoint="garden.safetensors", architecture="anima", sampler="second",
+                    vae="a.safetensors", text_encoder="b.safetensors", unrelated="private")
+        engine = app.editor_recipe(dict(options=opts), row)["engine"]
+        self.assertEqual(engine["checkpoint"], opts["checkpoint"])
+        self.assertEqual(engine["sampler"], "euler")
+        self.assertEqual(engine["text_encoder"], "b.safetensors")
+        self.assertEqual(engine["vae"], "a.safetensors")
+        self.assertNotIn("unrelated", engine)
+        legacy = app.editor_recipe(dict(options=dict(model=r"D:\old\models\tree.safetensors")), row)
+        self.assertEqual(legacy["engine"]["checkpoint"], "tree.safetensors")
+        self.assertNotIn("engine", app.editor_recipe(dict(options={}), row))
+
+    def test_editor_inpaint_prompt_roundtrip(self):
+        key = app.store_preview(app.retouch.png(app.Image.new("RGB", (512, 512), "white")))
+        edit = dict(tool="inpaint", source=key, map=key, strength=.6)
+        data = dict(prompt="red flowers", negative="blur", architecture="sdxl", retouch=edit,
+                    loras=[dict(id="style", weight=.5, trigger="ink")])
+        for local in ("blue flowers", "", "  "):
+            queue = app.retouch_queue(dict(data, inpaint_prompt=local))
+            row = queue["images"][0]
+            self.assertEqual(row["prompt"], ("blue flowers" if local.strip() else "red flowers") + ", ink")
+            recipe = app.editor_recipe(queue, row)
+            self.assertEqual(recipe["prompt"], "red flowers")
+            self.assertEqual(recipe.get("inpaint_prompt", ""), local.strip())
+            self.assertEqual(recipe["loras"], data["loras"])
+            self.assertEqual(recipe["negative"], "blur")
+        queue = app.retouch_queue(dict(data, retouch=dict(edit, tool="img2img"), inpaint_prompt="blue flowers"))
+        self.assertEqual(queue["images"][0]["prompt"], "red flowers, ink")
 
     def test_manual_repeat_ignores_obsolete_four_part_input(self):
         queue = app.manual_queue(dict(w=1024, h=1024, prompt="garden", prompt_parts=["", "Ada", "garden", ""]))

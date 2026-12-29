@@ -13,7 +13,6 @@ input,textarea{width:100%;margin-top:6px;font-size:15px;font-weight:400;outline-
 textarea{display:block;resize:none;min-height:120px;padding:16px 19px;margin:12px 0 0;
 font:var(--size,17px)/1.62 system-ui,sans-serif;letter-spacing:.01em;background:var(--field);
 color:var(--text);caret-color:var(--accent);overflow-wrap:anywhere;tab-size:4;scroll-padding-block:24px}
-textarea::selection{background:var(--line)}
 #scenePanel{margin-bottom:12px}
 #template,#character_list{height:135px;min-height:90px}
 select{max-width:100%;font:inherit;font-size:14px;color:inherit;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
@@ -85,7 +84,6 @@ select{max-width:100%;font:inherit;font-size:14px;color:inherit;padding:8px 10px
 .roleTools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .roleTools button{font:600 13px ui-monospace,monospace;color:var(--accent);background:var(--tint);border-color:var(--line);padding:6px 10px;min-height:34px}
 .roleTools button:hover{background:var(--line)}
-.roleTools button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media(pointer:coarse){.roleTools button{min-height:44px}}
 .people label{display:flex;gap:8px;align-items:center;cursor:pointer}
 .people{display:flex;gap:4px}
@@ -93,15 +91,13 @@ select{max-width:100%;font:inherit;font-size:14px;color:inherit;padding:8px 10px
 .people input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .people span{display:grid;place-items:center;min-height:44px;font-size:15px;border:1px solid var(--line);border-radius:9px}
 .people input:checked+span{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
-.people input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.people input:focus-visible+span{background:var(--text);color:var(--page);border-color:transparent}
 .removeScene{font-size:14px;color:var(--danger);border:0;padding:10px;min-height:44px}
 .sceneBody:disabled input{cursor:not-allowed;opacity:.65}
 #sceneError:empty,#castError:empty{display:none}
 #sceneError,#castError{color:var(--danger);font-weight:600}
 #quickCounts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px}
 #quickCounts button{flex:1;min-width:44px;min-height:44px;padding:8px 9px}
-#quickCounts button[aria-pressed=true]{color:var(--on);background:var(--accent);border-color:var(--accent)}
-#quickCounts button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 #launch{flex-wrap:wrap}
 @media(max-width:680px){
  #scenePanel{padding:14px}
@@ -209,10 +205,9 @@ dialog::backdrop{background:rgba(13,31,26,.7);overflow:hidden;overscroll-behavio
 .galleryHead button{padding:9px 14px}
 .galleryTools{margin:12px 0 0}
 .galleryTools select{flex:1;min-width:140px}
-#galleryModes,#frameActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#galleryModes button,#frameActions button,.tileActions button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px}
-#galleryModes button[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
-#galleryModes svg,#frameActions svg,.tileActions svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#galleryModes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#galleryModes button,.tileActions button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px}
+#galleryModes svg,.tileActions svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .galleryCard{position:relative;min-width:0;min-height:0}
 #upscaleDialog{width:min(590px,94vw);padding:22px}
 #upscaleDialog .upscaleHead{display:flex;align-items:center;gap:14px}
@@ -237,7 +232,6 @@ dialog::backdrop{background:rgba(13,31,26,.7);overflow:hidden;overscroll-behavio
  .galleryCard:hover .tileActions,.galleryCard:has(:focus-visible) .tileActions,.tileActions:focus-within{opacity:1;pointer-events:auto}
 }
 @media(prefers-reduced-motion:no-preference){.tileActions{transition:opacity .13s ease}}
-.tileActions button:focus-visible,.thumb:focus-visible{outline:3px solid #26735d;outline-offset:2px}
 .starred[aria-pressed=true]{color:#99401f;background:#fff2df;border-color:#da9d60}
 .starred[aria-pressed=true] svg{fill:#ed9d2f}
 .danger{color:#9e3327}
@@ -264,7 +258,6 @@ html:has(#gallery[open]){overflow:hidden}
 #gallery .galleryHead{flex:none;box-shadow:0 3px 14px #18352d08}
 #gallery .thumb{transition:border-color .15s,box-shadow .15s}
 #gallery .thumb:hover{border-color:#618e7f;box-shadow:0 3px 10px #163c311a}
-#gallery .thumb[aria-current=true]{outline:3px solid #20755c;outline-offset:2px}
 #galleryPage,#framePosition{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
 #galleryFooter{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
  align-items:center;gap:8px;border-top:1px solid #dfe3dd;padding:7px 16px;min-height:59px;background:#f8faf7}
@@ -280,41 +273,47 @@ html:has(#gallery[open]){overflow:hidden}
 #detail{width:100%;max-width:100%;height:100vh;height:100dvh;max-height:none;overflow:hidden;
  margin:0;border-radius:0;color:#f6faf8;background:#101514;color-scheme:dark}
 #detail[open]{display:flex;flex-direction:column}
-#viewerBar{display:flex;align-items:center;gap:12px;flex:none;padding:9px 16px;
- background:#192220;border-bottom:1px solid #ffffff19}
-#viewerTools,#frameActions{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
-#viewerTools{margin-left:auto}
-#framePosition{color:#d7e6df;min-width:68px}
+#viewerBar{display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);
+ align-items:center;gap:12px;flex:none;padding:8px 14px;border-bottom:1px solid var(--line);--target:38px}
+#viewerNav,#viewerTools,#frameActions,#viewerPanels,#zoomTools{display:flex;align-items:center;gap:3px}
+#viewerTools{justify-self:end;gap:12px}
+#framePosition{color:var(--sub);padding-left:14px;margin:0 2px 0 6px;border-left:1px solid var(--edge)}
 #viewerBar button,#frameInfo button,.stepFrame{display:inline-flex;align-items:center;justify-content:center;gap:7px;
  min-width:42px;min-height:42px;white-space:nowrap;padding:8px 11px;background:transparent;color:inherit;border:1px solid transparent}
-#viewerBar button:hover:not(:disabled),#frameInfo button:hover{background:#ffffff1a}
-#viewerBar button[aria-expanded=true]{background:#314b43;color:#c5f6df;border-color:#487464}
-#viewerBar .danger:hover:not(:disabled){background:#562f2c;color:#ffbcad}
-#viewerBar #frameActions .starred[aria-pressed=true]{color:#ffcb70;background:#493920}
-#viewerBar .starred[aria-pressed=true] svg{fill:currentColor}
 #viewerBar svg,.stepFrame svg,#frameInfo svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-#viewerBar #closeDetail{background:#263531;border-color:#40524c}
-#viewerBar #closeDetail:hover{background:#374b44}
-#viewerBar #closeImage{width:44px;height:44px;margin-left:6px;padding:8px;border-radius:50%;
- background:#354441;color:white;border:1px solid #647773}
-#viewerBar #closeImage svg{width:25px;height:25px;stroke-width:2.2}
-#viewerBar #closeImage:hover{background:#f4faf7;color:#152721}
-#frameActions{margin:0;padding-right:6px;border-right:1px solid #ffffff21}
-.zoomSlot{display:flex;justify-content:center;flex:none}
-#zoomTools{display:flex;align-items:center;background:var(--field);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-#viewerBar #zoomTools button{min-width:40px;min-height:40px;padding:0;border:0;border-radius:0;background:transparent;color:var(--sub)}
-#viewerBar #zoomTools svg{width:20px;height:20px}
-#zoomTools #zoomReset{position:relative;width:60px;font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--text)}
-#zoomReset::before,#zoomReset::after{content:"";position:absolute;top:50%;margin-top:-8px;height:16px;width:1px;background:var(--line)}
-#zoomReset::before{left:0}
-#zoomReset::after{right:0}
-#viewerBar #zoomTools button:hover:not(:disabled){background:var(--hover);color:var(--text)}
-#viewerBar #zoomTools button:active:not(:disabled){transform:none;background:var(--tint);color:var(--accent)}
-#viewerBar #zoomTools button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
-#detail button:focus-visible{outline:3px solid #a2edcf;outline-offset:-3px}
-#gallery button:active:not(:disabled),#viewerBar button:active:not(:disabled),.stepFrame:active:not(:disabled){transform:scale(.96)}
+#viewerBar button{min-width:var(--target);min-height:var(--target);padding:6px 10px;border-radius:7px;color:var(--sub)}
+#viewerBar button[aria-disabled=true]{opacity:.5;cursor:default;background:transparent;border-color:transparent}
+#viewerBar svg{width:19px;height:19px;flex:none}
+#viewerBar #frameFavorite{padding:0}
+#frameFavorite[aria-pressed=true] svg{fill:currentColor;color:var(--accent)}
+#zoomTools,#frameActions{gap:0;background:var(--field);border:1px solid var(--line);border-radius:9px}
+#viewerBar #zoomTools button{padding:0}
+#viewerBar #zoomReset{width:56px;font-variant-numeric:tabular-nums;color:var(--text)}
+#frameActions>button{color:var(--text)}
+#frameActions>button[aria-haspopup=menu]{background:var(--control);gap:5px}
+#frameMore svg{width:16px;height:16px}
+#viewerPanels{border-left:1px solid var(--line);padding-left:12px}
+#viewerBar button[aria-expanded=true]{color:var(--accent);background:var(--tint)}
+#viewerPanels button[aria-expanded=true] svg{stroke-width:2.2}
+#viewerBar button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+#frameMenu{position:fixed;inset:auto;position-area:bottom span-left;position-try-fallbacks:flip-inline;
+ margin:9px 0 0;width:min(236px,100vw - 16px);max-height:calc(100dvh - 74px);overflow:auto;overscroll-behavior:contain;
+ background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:12px;padding:5px;box-shadow:0 10px 32px #0004}
+#frameMenu button{width:100%;justify-content:flex-start;gap:12px;min-height:max(40px,var(--target));color:var(--text)}
+#frameMenu hr{border:0;border-top:1px solid var(--line);margin:5px 6px}
+#frameMenu .danger{color:var(--danger)}
+#frameMenu kbd{margin-left:auto;padding:0 5px}
+@media(hover:hover){
+ #viewerBar button:enabled:hover:where(:not([aria-disabled=true],[aria-expanded=true])){background:var(--hover);color:var(--text);border-color:transparent}
+ #viewerBar button[aria-expanded=true]:hover{border-color:var(--accent)}
+ #viewerBar #frameFavorite:hover,#frameMenu button:enabled:hover svg{color:var(--accent)}
+ #frameMenu .danger:enabled:hover,#frameMenu .danger:enabled:hover svg{background:var(--alertBg);color:var(--danger)}
+}
+@media(forced-colors:active){#viewerBar button[aria-expanded=true]{border-color:Highlight}}
+@media(pointer:coarse){#viewerBar{--target:44px}}
+#gallery button:active:not(:disabled),.stepFrame:active:not(:disabled){transform:scale(.96)}
 #detailBody{display:flex;min-height:0;flex:1}
-#stage{min-width:0;min-height:0;position:relative;flex:1}
+#stage{min-width:0;min-height:0;position:relative;flex:1;user-select:none}
 #frameViewer{position:absolute;inset:0;overflow:auto;display:flex;overscroll-behavior:contain;scrollbar-width:thin}
 #frameSurface{border:0;border-radius:0;padding:0;flex:none;margin:auto;width:100%;height:100%;
  background:transparent;cursor:zoom-in;touch-action:pan-y pinch-zoom}
@@ -374,33 +373,49 @@ html:has(#gallery[open]){overflow:hidden}
 #filmstrip button:hover,#filmstrip button:focus-visible{opacity:1}
 #filmstrip img{display:block;width:100%;height:100%;object-fit:cover;border-radius:6px}
 @media(max-height:520px){#gallery .galleryHead{position:static}#viewerBar{padding-block:3px}}
-@media(max-width:980px){
+@media(max-width:1320px){
+ #viewerBar{grid-template-columns:auto auto auto;justify-content:space-between}
+}
+@media(max-width:1080px){
  #viewerBar{padding:7px 8px;gap:6px}
- #viewerBar button{padding:7px}
- #viewerBar .optionalLabel,#viewerBar #frameActions span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
- #framePosition{min-width:0}
- #viewerTools,#frameActions{gap:3px}
+ #viewerBar button{padding-inline:7px}
+ #viewerTools{gap:6px}
+ #viewerPanels{padding-left:6px}
+ #viewerPanels .optionalLabel{display:none}
+ #framePosition{padding-left:8px;margin-inline:2px}
+}
+@media(max-width:920px){
+ #closeImage span{display:none}
+ #viewerBar #closeImage{padding-inline:0}
+}
+@media(max-width:850px){
+ #frameActions>button span{display:none}
+ #viewerBar #frameActions>button[data-action]{padding-inline:0}
+}
+@media(max-width:700px){
+ #framePosition{padding:0;border:0;font-size:13px;line-height:16px;text-align:center;white-space:normal}
+ #viewerBar #zoomReset{width:50px}
+}
+@media(max-width:625px){
+ #viewerBar{grid-template-columns:1fr auto}
+ #viewerTools{grid-column:1/-1;justify-self:stretch;justify-content:space-between}
+ #viewerPanels{border:0;padding:0}
+ #frameMenu{max-height:calc(100dvh - 128px)}
 }
 @media(max-width:730px){
- #viewerBar{flex-wrap:wrap;padding-inline:5px}
- .zoomSlot{order:3;flex-basis:100%}
- #viewerBar #zoomTools button{min-height:36px}
  #frameInfo{width:100%;max-height:43%;border-left:0;border-top:1px solid #ffffff30;padding:0 14px 14px}
  #frameInfo .frameInfoHead{padding:10px 0}
  #detailBody{flex-direction:column}
  #frameBack{left:4px}#frameNext{right:4px}
  .stepFrame{width:42px;height:48px;top:calc(50% - 24px);padding:4px}
- #viewerBar #closeDetail span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  #gallery .galleryTools select{flex-basis:45%;min-width:0}
  #galleryFooter{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 10px;min-height:0}
  #galleryStatus{text-align:center;font-size:12px}
  #gallery .undoBar{bottom:94px}
- #viewerBar #closeImage{margin-left:2px}
  #gallery{max-width:100%;width:100%;height:100vh;height:100dvh;border-radius:0;max-height:none}
  #gallery .galleryHead{padding:9px}
  #gallery .galleryHead>.between{gap:6px}
 }
-@media(max-width:410px){#viewerBar #closeDetail{display:none}}
 @media(max-width:780px){
  #projectBar,.galleryHead{padding:12px}#topBar{flex-wrap:wrap}
  .projectTools label{flex:1 1 100%}.projectTools button{padding:7px 10px}
@@ -411,7 +426,6 @@ html:has(#gallery[open]){overflow:hidden}
 #modeTabs button{flex:none;padding:12px 14px;position:relative;background:transparent;border:0;border-radius:6px 6px 0 0;color:var(--sub);font-size:16px}
 #modeTabs button[aria-selected=true]{color:var(--accent);background:var(--tint)}
 #modeTabs button[aria-selected=true]::after{content:"";position:absolute;inset:auto 0 0;border-block-end:3px solid currentColor}
-#modeTabs button:focus-visible{outline-offset:-3px}
 #manualPanel[hidden],#randomPanel[hidden],#randomSettings[hidden],body.manualMode :is(#amount,#launch,#note,#err){display:none}
 #manualPanel fieldset{margin:0;padding:0;min-width:0;border:0}
 #manualPanel textarea{font-size:16px;margin-top:5px;line-height:1.55;padding:12px}
@@ -435,7 +449,6 @@ body:not(.manualMode) #plainLaunch,#plainLaunch p:empty{display:none}
 #plainStart{width:100%;min-height:48px}
 body.manualMode #task{scroll-margin-top:76px}
 .tileActions{max-width:calc(100% - 14px);flex-wrap:wrap;justify-content:flex-end}
-@media(max-width:1150px){#viewerBar #frameActions span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}}
 @media(max-width:480px){#modeTabs{gap:4px}#modeTabs button{font-size:14px;padding-inline:8px}}
 /* Genesect · interface v3 */
 :root{
@@ -493,8 +506,29 @@ input:not([type=checkbox],[type=radio]),select{min-height:36px;padding:6px 10px}
 input:not([type=checkbox],[type=radio]){margin-top:4px}
 input::placeholder,textarea::placeholder{color:var(--muted)}
 textarea,#manualPanel textarea,.sceneRow textarea{font:400 var(--size,15px)/1.55 var(--ui);letter-spacing:0;resize:none;padding:12px;margin:8px 0 0;caret-color:var(--accent);scrollbar-width:thin}
-textarea::selection{background:var(--tint);color:var(--accent)}
-:focus-visible,main button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+::selection{background:var(--accent);color:var(--on)}
+/* Indicate keyboard focus in the header, keeping the picture and its margins clear. */
+:is(#frameSurface,#canvasArea):focus-visible{outline:none}
+#detail:has(#frameSurface:focus-visible) #framePosition,
+#studioStage:has(#canvasArea:focus-visible) :is(#stageTitle,#liveTitle){
+ text-decoration:underline;text-underline-offset:3px
+}
+/* Keep keyboard focus visible even on borderless controls and pressed buttons. */
+@media (forced-colors:none){
+ :is(#galleryGrid .thumb,#filmstrip button,#studioStrip button):focus-visible{
+  outline:2px solid var(--muted);outline-offset:-2px
+ }
+ :is(button,summary,a,[role=button]):focus-visible:not(:where(#frameSurface,#galleryGrid .thumb,#filmstrip button,#studioStrip button)){
+  outline:none;background-color:var(--accent)!important;color:var(--on)!important;border-color:transparent!important;
+  &:where(button)>:is(img,canvas){opacity:.65}
+ }
+ :is(button.primary,button[aria-pressed=true],button[aria-selected=true]):focus-visible{
+  background-color:var(--text)!important;color:var(--page)!important
+ }
+ :is(input[type=range],input[type=checkbox],input[type=radio]):focus-visible{
+  outline:none;accent-color:var(--text);background-color:var(--tint);border-color:var(--accent)
+ }
+}
 .primary,#plainStart{border-color:transparent;background:var(--accent);color:var(--on);font-weight:600}
 .primary:hover:enabled,#plainStart:hover:enabled{background:var(--strong);border-color:transparent}
 .link,main .jump{color:var(--accent);font-weight:500;text-decoration:none}
@@ -589,7 +623,11 @@ body.manualMode #railScroll{flex-shrink:0;max-height:40dvh}
 #keyState{float:right;font-size:12px;color:var(--muted)}
 #amount #quickCounts,#plainAmount #plainQuick{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:8px 0}
 #amount #quickCounts button,#plainAmount #plainQuick button{padding:4px 0;min-height:32px;min-width:0;border-radius:6px;font:13px/20px var(--mono)}
-#quickCounts button[aria-pressed=true],#plainQuick button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--accent)}
+/* Selected tool and mode buttons use the same fill as the active option. */
+:is(#workspace #plainView,#retouch,#vidModes,#galleryModes,#quickCounts,#plainQuick,
+ #dockView,#libraryView,#promptProvider,#generationDetail,#tagDestination) button[aria-pressed=true]{
+ color:var(--on);border-color:transparent;background:var(--accent)
+}
 #plainAmount label[for=plainCount],#amount label[for=count]{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #plainAmount #plainCount,#amount #count{width:96px;min-height:32px;margin:0;padding:4px 8px;text-align:center}
 #plainAmount #plainCountHint,#amount #amountHelp{font-size:12px;line-height:16px;text-align:center;margin:8px 0}
@@ -634,9 +672,10 @@ dialog,dialog#gallery,dialog#upscaleDialog,.galleryHead,#galleryFooter{backgroun
 dialog::backdrop{background:#050608a8}
 #gallery .galleryHead{box-shadow:none;padding:16px 20px}
 #galleryModes{background:var(--field);padding:4px;gap:4px;border-radius:10px}
-#galleryModes button[aria-pressed=true],#galleryModes button:hover:not([aria-pressed=true]){color:var(--accent);background:var(--tint);border-color:transparent}
+#galleryModes button:hover:not([aria-pressed=true]){color:var(--accent);background:var(--tint);border-color:transparent}
 #gallery .thumb{background:var(--field);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-#gallery .thumb:hover,#gallery .thumb[aria-current=true]{border-color:var(--accent);box-shadow:none;outline-color:var(--accent)}
+#gallery .thumb:hover{border-color:var(--accent)}
+#gallery .thumb[aria-current=true]{background:var(--tint);border-color:var(--accent)}
 #gallery .thumb img{background:var(--field)}
 #gallery .tileActions button{background:var(--bar);color:var(--text);border:1px solid var(--edge);border-radius:8px;box-shadow:none}
 #gallery .tileActions button:hover{background:var(--hover)}
@@ -648,17 +687,11 @@ dialog::backdrop{background:#050608a8}
 #galleryPager button:hover:enabled{color:var(--accent);background:var(--tint)}
 #detail{color-scheme:inherit;background:var(--page);color:var(--text);--border:var(--line)}
 #viewerBar,#frameInfo,#filmstrip{background:var(--panel);border-color:var(--line);color:var(--text)}
-#viewerBar button,#frameInfo button{background:var(--control);border-color:var(--line);border-radius:8px;color:var(--text)}
-#viewerBar button:hover:not(:disabled),#frameInfo button:hover{background:var(--hover);color:var(--text)}
-#viewerBar button[aria-expanded=true]{background:var(--tint);color:var(--accent);border-color:transparent}
-#viewerBar #framePosition,#frameInfo h2,#frameMeta,#framePrompt{color:var(--text)}
+#frameInfo button{background:var(--control);border-color:var(--line);border-radius:8px;color:var(--text)}
+#frameInfo button:hover{background:var(--hover);color:var(--text)}
+#frameInfo h2,#frameMeta,#framePrompt{color:var(--text)}
 #frameInfo #copyPrompt,#frameLoras h3,#frameLoras b{color:var(--accent)}
 #frameInfo p{color:var(--sub)}
-#viewerBar .danger{color:var(--danger)}
-#viewerBar .danger:hover:not(:disabled){background:var(--alertBg);border-color:transparent;color:var(--danger)}
-#viewerBar #closeDetail,#viewerBar #closeImage{background:var(--control);color:var(--text);border-color:var(--edge)}
-#viewerBar #closeDetail:hover,#viewerBar #closeImage:hover{background:var(--hover);color:var(--text)}
-#frameActions{border-color:var(--line)}
 #framePrompt{border-color:var(--line)}
 #filmstrip button,#frameStage{background:#0d0f11}
 #filmstrip button[aria-current=true]{border-color:var(--accent)}
@@ -666,8 +699,7 @@ dialog::backdrop{background:#050608a8}
 #viewerBar svg,#filmstrip svg,.tileActions svg svg{stroke-width:1.6}
 
 /* Keep native input semantics and keyboard selection. */
-#topBar #modeTabs button[aria-selected=true],.projectTools .primary,#scenePanel #addScene,
-.people input:checked+span,.roleTools button{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.projectTools .primary,#scenePanel #addScene,.roleTools button{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
 #topBar .headNav button:not(#themeSwitch) .glyph,#topBar .headNav a .glyph,.projectTools b .glyph{color:var(--info)}
 #topBar #modeTabs button[aria-selected=true]{font-weight:600}
 .people input:enabled:hover+span{border-color:var(--accent)}
@@ -697,8 +729,8 @@ input[type=checkbox]{accent-color:var(--accent)}
  }
  #settings input:is(#randomSize,#randomizeLoras):checked{background:var(--accent);border-color:var(--accent)}
  #settings input:is(#randomSize,#randomizeLoras):checked::before{background:var(--on);transform:translateX(16px)}
- :is(main,#upscaleDialog,#poseMaker,.sceneTitle) input[type=checkbox]:enabled:hover{outline:3px solid color-mix(in srgb,var(--accent) 24%,transparent);outline-offset:1px}
- :is(main,#upscaleDialog,#poseMaker,.sceneTitle) input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+ :is(main,#upscaleDialog,#poseMaker,.sceneTitle) input[type=checkbox]:enabled:hover{border-color:var(--accent)}
+ :is(main,#upscaleDialog,#poseMaker,.sceneTitle) input[type=checkbox]:focus-visible{border-color:var(--text)}
  :root select:not([multiple]){
   cursor:pointer;background-color:var(--field);
   color:var(--text);border-color:var(--edge);text-overflow:ellipsis;white-space:nowrap;overflow:hidden
@@ -748,8 +780,8 @@ input[type=checkbox]{accent-color:var(--accent)}
 }
 main input:not([type=checkbox],[type=radio]):enabled:hover,main textarea:enabled:hover{border-color:var(--checkEdge)}
 /* Use the field's existing border for both pointer and keyboard focus. */
-:is(#workspace,#settings,#cardDock,#vidResults,dialog) :is(textarea,select,input:not([type=checkbox],[type=radio],[type=range],[type=file])):focus{
- border-color:var(--accent);outline:0
+:is(#workspace,#settings,#cardDock,#vidResults,#retouch,dialog,main) :is(textarea,select,input:not([type=checkbox],[type=radio],[type=range],[type=file])):focus{
+ border-color:var(--accent);background-color:color-mix(in srgb,var(--field) 88%,var(--accent));outline:0
 }
 main input[type=number]{font-variant-numeric:tabular-nums}
 main input[type=number]:not(:hover,:focus)::-webkit-inner-spin-button{opacity:0}
@@ -867,7 +899,6 @@ main .blockHead:is(:hover,:focus-within) .blockToggle::before{color:var(--accent
 #labExtra .loraEntry strong{flex-basis:100%}
 #gallery .tileActions button{width:36px;min-height:36px}
 .labGrid .labActions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px}
-@media(max-width:1370px){#viewerBar #frameActions span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}}
 #labPanel .row,#labPanel .between{flex-wrap:wrap;gap:8px}
 #labPanel .row label{flex:1 1 124px}
 #labPanel fieldset{margin:0;padding:0;min-width:0;border:0}
@@ -957,7 +988,6 @@ html:has(#labDialog[open]){overflow:hidden}
 .heightGrip:is(:hover,:focus-visible,.moving)::before{
  width:62px;background:var(--accent);opacity:1
 }
-.heightGrip:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 body.sizing,body.sizing *{cursor:ns-resize!important;user-select:none!important}
 body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!important}
 #engineOpen{position:relative}
@@ -975,7 +1005,7 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 .engineBody>details>summary{
  display:grid;grid-template-columns:18px auto minmax(0,1fr) 12px;align-items:center;gap:11px;
  min-height:48px;margin:0 -8px;padding:10px 8px;list-style:none;color:var(--text);
- font:600 15px/21px var(--ui);border-radius:8px;outline-offset:-2px
+ font:600 15px/21px var(--ui);border-radius:8px
 }
 .engineBody>details>summary::-webkit-details-marker{display:none}
 .engineBody>details>summary:hover{background:var(--hover)}
@@ -1102,7 +1132,7 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 #libGrid{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(292px,100%),1fr));align-content:start;gap:14px;padding:16px 20px;background:var(--page);border-block:1px solid var(--line)}
 #libGrid>p{grid-column:1/-1;text-align:center;margin:10vh auto;max-width:420px;line-height:1.55;font-size:15px}
 .libItem{min-width:0;display:flex;flex-direction:column;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
-.libItem.chosen{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.libItem.chosen{background:var(--tint);border-color:var(--accent)}
 .libPreviews{display:flex;gap:5px}
 .libPreviews button{position:relative;flex:1;min-width:0;background:#080b10;overflow:hidden;padding:0;border-radius:8px;border:1px solid transparent;cursor:zoom-in}
 .libPreviews button:hover{border-color:var(--accent)}
@@ -1159,7 +1189,7 @@ body.manualMode #railScroll,body.manualMode .headNav .jump{display:none!importan
 .poseBar{padding:9px 14px;flex-wrap:wrap}
 .poseBar button,.poseRow button{font-size:13px;padding:5px 10px;white-space:nowrap}
 #poseSize{margin-right:auto;font-variant-numeric:tabular-nums}
-#poseClean[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#poseClean[aria-pressed=true]{color:var(--on);background:var(--accent);border-color:transparent}
 .posePanel{overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--line);padding:14px 16px}
 .posePanel label{display:block;margin:0}
 .posePanel label.checkLine{display:flex;align-items:center;gap:7px;color:var(--text);font-size:13px}
@@ -1302,7 +1332,6 @@ body.videoMode #projectBar,#videoPanel [hidden],#videoPanel[hidden],#vidLaunch[h
 #videoPanel .between,#videoPanel .row{flex-wrap:wrap;gap:8px}
 #vidModes{gap:3px;padding:3px;background:var(--field);border-radius:10px;border:1px solid var(--line)}
 #vidModes button{background:transparent;border-color:transparent;padding:6px 12px}
-#vidModes [aria-pressed=true]{color:var(--accent);border-color:var(--edge);background:var(--panel)}
 #vidDrop{display:flex;flex-wrap:wrap;align-items:center;gap:20px;border:1px dashed var(--edge);background:var(--field);padding:16px;border-radius:12px;margin:16px 0 12px}
 #vidDrop.over{border-color:var(--accent);background:var(--tint)}
 #vidDrop>div{flex:1 1 200px;overflow-wrap:anywhere}

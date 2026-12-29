@@ -8,11 +8,9 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "Keracy/genesect"
+REPO = "Keracy/GenesectUI"
+REPO_ID = 1504441531
 URL = f"https://github.com/{REPO}.git"
-PUBLIC_REPO = "Keracy/GenesectUI"
-PUBLIC_URL = f"https://github.com/{PUBLIC_REPO}.git"
-PUBLIC_MAIN = "refs/remotes/public/main"
 MAIN = "refs/heads/main"
 
 
@@ -90,7 +88,9 @@ def snapshot(version, parent, tree):
         raise ValueError("Исходники изменились во время сборки. Соберите выпуск заново.")
     commit = parent
     if tree != git("rev-parse", parent + "^{tree}"):
-        commit = git("commit-tree", tree, "-p", parent, "-m", "Genesect " + version)
+        # This very commit is signed into the feed and published on GitHub.
+        commit = git("-c", "user.name=Keracy", "-c", "user.email=30895419+Keracy@users.noreply.github.com",
+                     "commit-tree", tree, "-p", parent, "-m", "Genesect " + version)
     # Retain the commit across Git garbage collection until --prepared runs.
     git("update-ref", "refs/genesect/builds/v" + version, commit)
     print(f"Исходники v{version} · {commit[:12]}")
@@ -100,14 +100,10 @@ def snapshot(version, parent, tree):
     return commit
 
 
-def public_commit(tree, message, gh_path):
-    # Only the public branch can be a parent. Never push private commit ancestry.
-    git("fetch", "--no-tags", "--no-write-fetch-head", PUBLIC_URL, MAIN + ":" + PUBLIC_MAIN, gh_path=gh_path)
-    parent = git("rev-parse", PUBLIC_MAIN)
-    if git("rev-parse", parent + "^{tree}") == tree and git("show", "-s", "--format=%s", parent) == message:
-        return parent  # --prepared retry after a successful push
-    return git("-c", "user.name=Keracy", "-c", "user.email=30895419+Keracy@users.noreply.github.com",
-               "commit-tree", tree, "-p", parent, "-m", message)
+def check_origin():
+    # --all also catches a second pushurl that would receive the same release.
+    if git("remote", "get-url", "--push", "--all", "origin") != URL:
+        raise ValueError("Единственным адресом отправки origin должен быть " + URL)
 
 
 def publish(release, gh, gh_path):
@@ -116,24 +112,19 @@ def publish(release, gh, gh_path):
     if not re.fullmatch("[0-9a-f]{40}", commit):
         raise ValueError("В сборке нет подписанного снимка исходников. Соберите выпуск заново.")
     head = main_head()
-    if git("remote", "get-url", "--push", "--all", "origin") != URL:
-        raise ValueError("Адрес отправки origin должен быть " + URL)
+    check_origin()
     repo = json.loads(gh("api", "repos/" + REPO, "--hostname", "github.com", capture=True))
-    if repo["full_name"] != REPO or repo["visibility"] != "private":
-        raise ValueError("Отправка отменена. Проверьте приватность и имя " + REPO)
-    public = json.loads(gh("api", "repos/" + PUBLIC_REPO, "--hostname", "github.com", capture=True))
-    if (public["full_name"] != PUBLIC_REPO or public["visibility"] != "public"
-            or public["id"] != 1504441531 or public["default_branch"] != "main"):
-        raise ValueError("Проверьте публичный репозиторий " + PUBLIC_REPO)
+    if (repo["full_name"] != REPO or repo["visibility"] != "public"
+            or repo["id"] != REPO_ID or repo["default_branch"] != "main"):
+        raise ValueError("Проверьте публичный репозиторий " + REPO)
     tree = git("rev-parse", commit + "^{tree}")
     check_tree(tree)
     tag = "refs/tags/v" + version
     current_tag = git("for-each-ref", "--format=%(objectname)", tag)
     if current_tag and git("rev-parse", tag + "^{commit}") != commit:
         raise ValueError("Локальный тег v" + version + " уже указывает на другой коммит.")
-    public_head = public_commit(tree, "Genesect " + version, gh_path)
     if head != commit:
-        if git("rev-parse", commit + "^") != head:
+        if git("show", "-s", "--format=%P", commit) != head:
             raise ValueError("Ветка main изменилась после сборки. Соберите выпуск заново.")
         # Two-tree merge updates only the index, preserving later working
         # edits. Git refuses overlapping staged changes instead of losing them.
@@ -151,10 +142,3 @@ def publish(release, gh, gh_path):
                            f"После устранения ошибки повторите Release.cmd --prepared {version}") from error
     if not current_tag:
         git("update-ref", tag, commit, "0" * 40)
-    print(f"Публикация исходников в {PUBLIC_REPO} · main и v{version}", flush=True)
-    try:
-        git("push", "--atomic", "--no-follow-tags", PUBLIC_URL, public_head + ":" + MAIN,
-            public_head + ":" + tag, gh_path=gh_path)
-    except subprocess.CalledProcessError as error:
-        raise RuntimeError(f"Публичные исходники не отправлены. Проверьте main и тег v{version}, "
-                           f"затем повторите Release.cmd --prepared {version}") from error

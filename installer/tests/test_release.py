@@ -92,8 +92,8 @@ class PublishTests(unittest.TestCase):
         self.push.assert_not_called()
 
     def test_source_error_stops_public_release(self):
-        self.push.side_effect = ValueError("private push failed")
-        with self.assertRaisesRegex(ValueError, "private push failed"):
+        self.push.side_effect = ValueError("source push failed")
+        with self.assertRaisesRegex(ValueError, "source push failed"):
             self.publish("0.1.1")
         self.assertFalse(any(args[1] in ("create", "upload") for args in self.calls))
 
@@ -129,16 +129,15 @@ class PublishTests(unittest.TestCase):
 
 
 class SourceTests(unittest.TestCase):
-    """Run real Git operations with separate private and public histories."""
+    """Run real Git operations against a single disposable, offline origin."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "work"
         self.root.mkdir()
-        self.remote = (Path(tmp.name) / "private.git").as_posix()
-        self.public = (Path(tmp.name) / "public.git").as_posix()
-        for attr, value in (("ROOT", self.root), ("URL", self.remote), ("PUBLIC_URL", self.public)):
+        self.remote = (Path(tmp.name) / "public.git").as_posix()
+        for attr, value in (("ROOT", self.root), ("URL", self.remote)):
             p = patch.object(sources, attr, value)
             p.start()
             self.addCleanup(p.stop)
@@ -148,9 +147,6 @@ class SourceTests(unittest.TestCase):
         self.git("config", "user.email", "test@example.org")
         self.git("config", "core.autocrlf", "false")
         self.git("init", "--bare", "-q", "-b", "main", self.remote)
-        self.git("init", "--bare", "-q", "-b", "main", self.public)
-        self.public_base = self.git("commit-tree", self.git("write-tree"), "-m", "Public page")
-        self.git("push", "-q", self.public, self.public_base + ":refs/heads/main")
         self.git("remote", "add", "origin", self.remote)
         (self.root / ".gitignore").write_bytes((r.ROOT / ".gitignore").read_bytes())
         self.file = self.root / "example.py"
@@ -158,19 +154,19 @@ class SourceTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         self.base = sources.main_head()
+        self.git("push", "-q", "origin", "main")
+        self.before = self.git("ls-remote", "origin")
         self.file.write_text("build")
         self.release = {"version":"0.1.1"}
 
     def prepare(self):
         self.release["source_commit"] = sources.snapshot("0.1.1", self.base, sources.source_tree())
 
-    def publish(self, visibility="private", public_id=1504441531):
+    def publish(self, **overrides):
         def gh(*args, **kwargs):
-            if args[:2] == ("api", "repos/Keracy/GenesectUI"):
-                return json.dumps(dict(full_name=sources.PUBLIC_REPO, visibility="public",
-                                       default_branch="main", id=public_id))
-            self.assertEqual(args[:2], ("api", "repos/Keracy/genesect"))
-            return json.dumps(dict(full_name=sources.REPO, visibility=visibility))
+            self.assertEqual(args, ("api", "repos/Keracy/GenesectUI", "--hostname", "github.com"))
+            repo = dict(full_name="Keracy/GenesectUI", visibility="public", default_branch="main", id=1504441531)
+            return json.dumps({**repo, **overrides})
         sources.publish(self.release, gh, r.GH)
 
     def test_delayed_snapshot_and_atomic_retry(self):
@@ -183,10 +179,20 @@ class SourceTests(unittest.TestCase):
         self.prepare()
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
-        self.assertEqual(self.git("ls-remote", "origin"), "")
+        self.assertEqual(self.git("ls-remote", "origin"), self.before)
         self.file.write_text("later edits")
+        with patch.object(sources, "git", wraps=self.git) as commands:
+            self.publish()
+        pushes = [call.args for call in commands.call_args_list if call.args[0] == "push"]
+        commit = self.release["source_commit"]
+        self.assertEqual(pushes, [("push", "--atomic", "--no-follow-tags", "origin",
+                                   commit + ":refs/heads/main", commit + ":refs/tags/v0.1.1")])
         self.publish()
-        self.publish()
+        self.assertEqual(sources.main_head(), commit)
+        self.assertEqual(self.git("rev-parse", "refs/genesect/builds/v0.1.1"), commit)
+        self.assertEqual(self.git("rev-parse", "refs/tags/v0.1.1"), commit)
+        self.assertEqual(self.git("show", "-s", "--format=%P", commit), self.base)
+        self.assertEqual(self.git("show", "-s", "--format=%ae", commit), "30895419+Keracy@users.noreply.github.com")
         self.assertEqual(self.file.read_text(), "later edits")
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
         self.assertEqual(self.git("status", "--short"), " M example.py")
@@ -197,36 +203,37 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(self.git(*remote, "ls-tree", "-r", "--name-only", ref).splitlines(),
                              [".gitignore", "assets/workspace.png", "desktop/genesect/styles/cel.webp",
                               "desktop/new.js", "example.py"])
-            public = "--git-dir=" + self.public
-            self.assertEqual(self.git(public, "rev-parse", ref + "^{tree}"),
-                             self.git("rev-parse", self.release["source_commit"] + "^{tree}"))
-            self.assertEqual(self.git(public, "rev-list", "--parents", "-1", ref).split()[1:], [self.public_base])
-            self.assertEqual(self.git(public, "rev-parse", ref), self.git(public, "rev-parse", "main"))
 
-    def test_public_or_wrong_remote_blocked(self):
+    def test_wrong_repository_or_extra_push_url_blocked(self):
         self.prepare()
-        with self.assertRaises(ValueError):
-            self.publish("public")
-        with self.assertRaises(ValueError):
-            self.publish(public_id=1)
+        for wrong in (dict(visibility="private"), dict(id=1), dict(default_branch="other"),
+                      dict(full_name="other/GenesectUI")):
+            with self.subTest(**wrong), self.assertRaises(ValueError):
+                self.publish(**wrong)
         with patch.object(sources, "URL", "wrong"), self.assertRaises(ValueError):
             self.publish()
+        self.git("remote", "set-url", "--add", "--push", "origin", self.remote)
+        self.git("remote", "set-url", "--add", "--push", "origin", self.remote + "-other")
+        with self.assertRaisesRegex(ValueError, "origin"):
+            self.publish()
         self.assertEqual(sources.main_head(), self.base)
-        self.assertEqual(self.git("ls-remote", "origin"), "")
+        self.assertEqual(self.git("ls-remote", "origin"), self.before)
 
     def test_conflicting_tag_does_not_push_branch(self):
         self.prepare()
         self.git("push", "-q", "origin", self.base + ":refs/tags/v0.1.1")
         with self.assertRaisesRegex(RuntimeError, "--prepared 0.1.1"):
             self.publish()
-        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/main"), "")
+        self.assertEqual(self.git("--git-dir=" + self.remote, "rev-parse", "main"), self.base)
 
-    def test_conflicting_public_tag_leaves_public_branch_intact(self):
+    def test_remote_main_advanced_does_not_push_tag(self):
         self.prepare()
-        self.git("push", "-q", self.public, self.public_base + ":refs/tags/v0.1.1")
+        other = self.git("commit-tree", self.git("write-tree"), "-p", self.base, "-m", "Concurrent change")
+        self.git("push", "-q", "origin", other + ":refs/heads/main")
         with self.assertRaisesRegex(RuntimeError, "--prepared 0.1.1"):
             self.publish()
-        self.assertEqual(self.git("--git-dir=" + self.public, "rev-parse", "main"), self.public_base)
+        self.assertEqual(self.git("--git-dir=" + self.remote, "rev-parse", "main"), other)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/tags/v0.1.1"), "")
 
     def test_prepared_commit_cannot_publish_force_added_credentials(self):
         (self.root / "credentials.json").write_text("{}")
@@ -235,7 +242,7 @@ class SourceTests(unittest.TestCase):
         self.release["source_commit"] = sources.main_head()
         with self.assertRaisesRegex(ValueError, "credentials.json"):
             self.publish()
-        self.assertEqual(self.git("ls-remote", "origin"), "")
+        self.assertEqual(self.git("ls-remote", "origin"), self.before)
 
     def test_staged_changes_not_overwritten(self):
         self.prepare()

@@ -255,7 +255,7 @@ def session_file(path: Path, pid: str, action: str, data: dict, restore: Callabl
             or not TAB_ID.fullmatch(tab["id"])
             or tab["id"] in ids
             or type(tab.get("mode")) is not int
-            or tab["mode"] not in range(4)
+            or tab["mode"] not in range(5)
             or not isinstance(tab.get("draft"), dict)
         ):
             raise ValueError("Некорректные данные вкладки.")

@@ -47,14 +47,14 @@ label[data-hint]{flex:0 1 auto}
 .sceneLevel label{color:inherit}
 .promptTagHeading .hintButton{order:-1;margin-right:auto}
 body:has(#showHints:not(:checked)) :is(.hintButton,.hintPopup){display:none}
-:is(#workspace,#settings,dialog) button.hintButton{
+:is(#workspace,#settings,#retouch,dialog) button.hintButton{
  position:relative;display:inline-grid;place-items:center;flex:none;
  min-width:24px;min-height:24px;margin-block:-3px;padding:0;border:0;border-radius:50%;
  font:600 12px/1 var(--ui);color:var(--muted);background:transparent;cursor:help;
  interest-delay-start:.25s;interest-delay-end:.2s
 }
 button.hintButton::before{content:"";position:absolute;inset:4px;border:1px solid currentColor;border-radius:50%}
-:is(#workspace,#settings,dialog) button.hintButton:is(:hover,:focus-visible,[aria-expanded=true]){
+:is(#workspace,#settings,#retouch,dialog) button.hintButton:is(:hover,:focus-visible,[aria-expanded=true]){
  color:var(--accent);background:var(--tint)
 }
 .hintPopup{
@@ -75,7 +75,7 @@ button.hintButton::before{content:"";position:absolute;inset:4px;border:1px soli
   transition:background-color .12s
  }
  &:is(:hover,:focus-visible,:has(.blockToggle:focus-visible))::after{background-color:var(--hover)}
- &:has(.blockToggle:focus-visible)::after{outline:2px solid var(--accent);outline-offset:-2px}
+ &:has(.blockToggle:focus-visible)::after{background-color:var(--tint)}
 }
 :is(#workspace,#settings) button.blockToggle:focus-visible{outline:none}
 /* Leave the same clear space below the highlight in text and tag views. */
@@ -100,7 +100,6 @@ body{--field-gap:8px}
  color:var(--sub);background:transparent;border:0;border-radius:6px;font:500 13px var(--ui)
 }
 #workspace .plainViewBar button:hover{background:var(--hover);color:var(--text)}
-#workspace #plainView button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
 #workspace #plainReset{color:var(--muted);flex:none;padding-inline:10px}
 #workspace #plainReset:hover{color:var(--accent)}
 .plainViewBar svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
@@ -272,7 +271,6 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 #settings .row,#workspace :is(#plainForm,#labForm) .row{flex-wrap:wrap}
 #settings .row>label{min-width:76px}
 #settings select,#settings .loraPanel{max-width:100%;min-width:0}
-#settings #quickCounts button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
 #studioProjects{width:min(640px,95vw);padding:20px;border-radius:16px;border:1px solid var(--edge);background:var(--panel);color:var(--text)}
 #studioProjects .between button{display:flex;padding:8px}
 #studioProjects svg:not(.glyph){width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6}
@@ -286,7 +284,6 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 #stageHead{background:var(--bar)}
 #stageTitle,#liveTitle{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #studioStage.showLive :is(#stageTitle,#stageEmpty,#imageScroll,#frameTools,#stageNext){display:none!important}
-#studioStage.showLive #studioStrip button[aria-current=true]{outline:0}
 #liveTitle::before,#followLive::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:9px;vertical-align:2px}
 #liveCanvas{color:var(--muted);font-size:14px}
 #liveStatus{padding:10px var(--pad) 14px;background:var(--bar);border-top:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
@@ -304,7 +301,7 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 @media(prefers-reduced-motion:reduce){#liveBar:indeterminate::-webkit-progress-bar{animation:none}}
 #studioStage #followLive:not([hidden]){justify-self:center;margin:0 auto 6px;padding:4px 12px;border:1px solid var(--edge);background:var(--bar);color:var(--text)}
 @container(max-width:340px){#liveEta{display:none}.liveRow{gap:6px}}
-#canvasArea{display:grid;min-height:0;min-width:0;position:relative;place-items:center;outline-offset:-2px}
+#canvasArea{display:grid;min-height:0;min-width:0;position:relative;place-items:center;user-select:none}
 #stageEmpty{text-align:center;padding:16px}
 #stageEmpty img{width:72px;margin-bottom:12px}
 #stageEmpty .row{justify-content:center;margin-top:16px;flex-wrap:wrap}
@@ -324,8 +321,8 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
  background:color-mix(in srgb,var(--bar) 68%,transparent);border-radius:11px;opacity:.6
 }
 #canvasArea .frameStep:is(:hover,:focus-visible) svg{background:color-mix(in srgb,var(--control) 88%,transparent);opacity:1}
-#canvasArea .frameStep:focus-visible{outline:none}
-#canvasArea .frameStep:focus-visible svg{outline:2px solid var(--accent);outline-offset:2px}
+#canvasArea .frameStep:focus-visible{background:transparent!important}
+#canvasArea .frameStep:focus-visible svg{background:var(--accent);color:var(--on)}
 #canvasArea .frameStep:active svg{background:var(--hover);color:var(--accent)}
 @media(hover:hover){
  #canvasArea:not(:hover) .frameStep:not(:focus-visible) svg{opacity:0}
@@ -383,8 +380,8 @@ body:not([data-mode="1"]) #plainAmount,body:not([data-mode="0"]) #amount,#plainC
 }
 #studioStrip img{display:block;width:100%;height:100%;object-fit:cover}
 #studioStrip span{position:absolute;left:4px;bottom:4px;border-radius:4px;padding:0 4px;color:white;background:#101113cc;font-size:12px}
-#studioStrip button[aria-current=true]{outline:2px solid var(--accent);outline-offset:3px}
-#studioStrip button:focus-visible{box-shadow:0 0 0 5px var(--text)}
+#studioStage:not(.showLive) #studioStrip button[aria-current=true] span{background:var(--accent);color:var(--on);font-weight:700}
+#studioStrip button:focus-visible span{background:var(--text);color:var(--page)}
 body:not(.noSettings,.viewOnly) :is(#studioStage,#vidResults) #showSettings,
 body:not(.noEditor,.viewOnly) :is(#studioStage,#vidResults) #showEditor{display:none}
 body:is(.noSettings,.viewOnly){--right:0px}
@@ -463,15 +460,11 @@ button:is(.link,.mapLink):enabled:hover{
  border-radius:6px;border:1px solid #ffffffac;background:#161619d9;color:#18181a;font-size:16px;font-weight:700
 }
 #gallery .thumb[aria-pressed]{outline:none}
-#gallery .thumb[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+#gallery .thumb[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
 #gallery .thumb[aria-pressed=true]::before{content:"✓";background:var(--accent);border-color:var(--accent);color:var(--on)}
-#gallery .thumb[aria-pressed]:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 #upscaleBrowse:not([hidden]){display:flex;align-items:center;gap:10px;margin-top:6px;font-size:13px;font-variant-numeric:tabular-nums}
 #upscaleBrowse button{min-height:28px;width:30px;padding:0;font-size:19px}
 #upscaleForm[inert]{cursor:progress}
-#viewerBar button[aria-haspopup=dialog]{color:var(--accent)}
-@media(max-width:1650px){#viewerBar #frameActions span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}}
-@media(max-width:800px){#viewerBar{flex-wrap:wrap}}
 #gallery #emptyTrash{white-space:nowrap}
 @media(max-width:940px){
  #galleryTitle{margin-right:auto}
@@ -516,4 +509,94 @@ body[data-mode="1"] main #settings #railDock.sized{max-height:max(52px,100dvh - 
  body.dockedSettings main #settings :is(#railScroll,#railDock){overflow:visible;max-height:none;height:auto}
  body.dockedSettings #settingsHead{top:0}
  body:not(.viewOnly) #showSettings{display:none!important}
+}
+
+/* Image editor */
+body[data-mode="4"] main{display:none!important}
+#retouch{display:grid;grid-template-columns:minmax(0,1fr) var(--rt-width,clamp(264px,26vw,348px));height:100dvh;background:var(--bar);font-size:14px}
+#retouch:has(#rtPanel[hidden]){grid-template-columns:minmax(0,1fr) 0}
+#rtGrip{display:grid;grid-column:2;justify-self:start;transform:translateX(-70%)}
+#rtPanel[hidden]~#rtGrip:not(.moving){display:none}
+#rtPanel[hidden]~#rtGrip.moving{opacity:0}
+#retouch #rtTogglePanel{padding:5px 7px}
+#retouch [hidden],#retouch[hidden]{display:none!important}
+#rtDesk,#rtPanel{min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}
+#rtDesk{grid-template-rows:auto minmax(0,1fr) auto auto}
+#rtPanel{grid-area:1/2;grid-template-rows:minmax(0,1fr) auto;background:var(--panel);border-left:1px solid var(--line)}
+#rtScroll,#rtFoot{padding:14px 16px}
+#rtScroll{overflow:auto;scrollbar-width:thin}
+#rtFoot{border-top:1px solid var(--line);display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#retouch :is(h1,h2){font-size:16px;margin-right:6px;letter-spacing:0}
+#retouch button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:5px 10px;font-size:13px;border-radius:8px;white-space:nowrap}
+#retouch button:disabled{opacity:.48;cursor:default}
+#rtMask:focus-visible{outline:none}
+#retouch:has(#rtMask:focus-visible) #rtSize{color:var(--accent)}
+#retouch svg{stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;width:18px;height:18px}
+#retouch :is(.rtHead,#rtCompareBar){display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#rtDesk>.rtHead,#rtCompareBar{padding:9px 14px;border-bottom:1px solid var(--line)}
+#rtDesk>.rtHead{min-height:55px}
+.rtSpace{flex:auto}
+#retouch #rtViewport{display:flex;overflow:clip;position:relative;min-width:0;min-height:0;background-color:var(--page);background-image:radial-gradient(var(--line) .85px,transparent 1px);background-size:16px 16px;padding:12px}
+#rtWelcome{text-align:center;margin:auto;padding:16px}
+#retouch #rtWelcome svg{width:50px;height:50px;color:var(--accent);margin-bottom:10px}
+#rtWelcome p{margin:6px 0 16px;max-width:330px}
+#rtSurface{position:absolute;left:50%;top:50%;box-shadow:0 3px 20px #0003;isolation:isolate}
+#rtViewport.magnified{cursor:grab;touch-action:none}
+#rtViewport.panning,#rtViewport.panning *{cursor:grabbing!important}
+#rtSurface,#rtBefore{background:repeating-conic-gradient(var(--edge) 0% 25%,var(--control) 0% 50%) 0 0/24px 24px}
+#rtSurface img,#rtMask,#rtBefore,#rtSplit,#rtCursor{position:absolute;display:block;max-width:none;max-height:none;user-select:none;pointer-events:none}
+#rtMask{opacity:.55;touch-action:none;pointer-events:auto;cursor:crosshair}
+#rtCursor{aspect-ratio:1;border:1px solid white;box-shadow:0 0 0 1px #000a,inset 0 0 0 1px #0007;border-radius:50%;transform:translate(-50%,-50%)}
+#rtBefore{inset:0}
+#rtSplit{top:0;bottom:0;width:30px;transform:translateX(-50%);cursor:ew-resize;touch-action:none;pointer-events:auto;background:linear-gradient(90deg,transparent 14px,white 14px 16px,transparent 16px)}
+#rtSplit::before{content:"‹ ›";display:grid;place-items:center;position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;background:white;color:#212126;box-shadow:0 1px 5px #0005;font-weight:700}
+#rtSurface.comparing::before,#rtSurface.comparing::after{position:absolute;top:10px;z-index:1;pointer-events:none;background:#151515c9;color:white;font-size:12px;padding:3px 8px;border-radius:5px}
+#rtSurface.comparing::before{content:"До";left:10px}
+#rtSurface.comparing::after{content:"После";right:10px}
+#rtSize,#rtCount,#rtPanel output{font-size:12px;font-variant-numeric:tabular-nums;color:var(--sub)}
+#rtCompareBar{border-top:1px solid var(--line)}
+#retouch input[type=range]{padding:0;margin:3px 0;height:24px;accent-color:var(--accent);cursor:pointer}
+#retouch #rtRange{width:clamp(84px,13vw,240px)}
+#rtTimeline{position:relative;min-width:0;padding:8px 14px}
+#rtTimeline #rtTrash{padding:5px 7px;color:var(--danger)}
+#rtTimeline #rtRestoreBar{bottom:calc(100% + 62px);z-index:4}
+#rtHistory{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;padding:4px 2px}
+#rtHistory:empty:after{content:"Здесь появятся исходник и результаты правок";font-size:13px;color:var(--muted);padding:10px 0}
+#retouch #rtHistory button{flex:none;padding:4px 10px 4px 4px}
+#rtHistory img{height:46px;width:50px;object-fit:cover;border-radius:5px}
+#rtTools,.rtGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}
+#retouch #rtTools button{min-height:40px;justify-content:flex-start}
+#rtPanel p{color:var(--muted);font-size:13px;margin:5px 0 12px}
+#rtPanel :is(#rtPaint,#rtExtend,#rtScaleBox){padding:12px 0;border-block:1px solid var(--line);margin:12px 0}
+#rtPanel .rtHead+ .rtHead,#rtPanel #rtPromptBox+.rtHead,#rtPanel select+label{margin-top:12px}
+#rtPromptModes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+#rtPanel #rtPromptBox textarea{min-height:120px}
+#rtPanel textarea{min-height:84px;resize:vertical;margin:5px 0 0;font:14px/1.5 system-ui;padding:9px}
+#rtPanel :is(select,input:not([type=range])){width:100%;margin-top:4px}
+#rtPanel #rtLoraHint{font-size:12px;margin:6px 0 0}
+#rtPanel input[type=range]+.rtHead{margin-top:8px}
+#rtLoras,#rtExtra{margin:10px 0 0}
+#rtLoras summary,#rtExtra summary{cursor:pointer;font-weight:600;margin-bottom:8px}
+#rtLoras summary span+span{font-size:12px;font-weight:400;color:var(--sub)}
+#rtLoras .loraEntry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:9px}
+#rtLoras .loraEntry strong{white-space:normal;overflow-wrap:anywhere}
+#rtLoras .loraEntry button{grid-area:1/2}
+#rtLoras .loraEntry label{grid-column:1/-1;min-width:0;font-size:12px}
+#rtLoras .weightBox{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#rtPanel #rtLoras .weightBox input{width:84px;margin:0}
+#rtPanel #rtLoras select{margin:0}
+#rtLoras button.loraRefresh{padding:0}
+#rtPanel #rtModel{display:block;overflow:hidden;text-overflow:ellipsis;text-align:left;background:transparent;color:var(--sub)}
+#rtPanel #rtRun{min-height:42px;font-size:14px}
+#rtPanel #rtStatus{margin:0;max-height:70px;overflow:auto;overflow-wrap:anywhere}
+#rtPanel #rtStatus:empty{display:none}
+#rtPanel #rtStatus.problem,#rtPanel #rtModel.problem{color:var(--accent)}
+@media(max-width:900px){
+ #rtScroll,#rtFoot{padding:10px}
+ #retouch button{padding-inline:7px}
+ #rtDesk>.rtHead h1{display:none}
+}
+@media(max-height:620px){
+ #rtHistory img{width:32px;height:32px}
+ #rtTimeline,#rtDesk>.rtHead,#rtCompareBar{padding:4px 8px;min-height:0}
 }

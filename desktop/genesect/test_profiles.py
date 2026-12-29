@@ -94,6 +94,54 @@ class ImageProfileTests(unittest.TestCase):
         path = self.model("foo",{"foo":[1]},{"modelspec.architecture":"stable-diffusion-xl-v1-base"})
         self.assertEqual(profiles.inspect(path)[0],"sdxl")
 
+    def test_merged_lora_architecture_in_catalog(self):
+        folder = self.checkpoints.parent / "LoRA"
+        folder.mkdir()
+        tensors = {"diffusion_model.blocks.0.attn.wq.lora_down.weight": [80, 6144]}
+        merged = folder / "Merged style.safetensors"
+        merged.write_bytes(weights(tensors, {"merge_architecture": "krea2"}))
+        self.loaders["LoraLoader"] = [merged.name]
+        self.assertNotIn("incompatible", app.lora_catalog("krea2")["loras"][0])
+        for arch in ("anima", "sdxl"):
+            self.assertIn("incompatible", app.lora_catalog(arch)["loras"][0])
+        merged.write_bytes(weights(tensors, {"modelspec.architecture": "krea2/lora",
+                                             "merge_architecture": "anima"}))
+        self.assertEqual(profiles.inspect(merged)[0], "krea2")
+
+    def test_krea_lora_without_metadata_in_catalog(self):
+        folder = self.checkpoints.parent / "LoRA"
+        folder.mkdir()
+        for prefix, down, up, rank in (("diffusion_model.blocks.0.attn.", "lora_A", "lora_B", 128),
+                                        ("blocks.7.attn.", "lora_down", "lora_up", 80),
+                                        ("lora_unet_blocks_2_attn_", "lora_down", "lora_up", 32)):
+            with self.subTest(prefix=prefix):
+                tensors = {
+                    f"{prefix}gate.{down}.weight": [rank, 6144],
+                    f"{prefix}gate.{up}.weight": [6144, rank],
+                    f"{prefix}wk.{down}.weight": [rank, 6144],
+                    f"{prefix}wk.{up}.weight": [1536, rank],
+                }
+                file = folder / f"Style {rank}.safetensors"
+                file.write_bytes(weights(tensors))
+                self.loaders["LoraLoader"] = [file.name]
+                self.assertNotIn("incompatible", app.lora_catalog("krea2")["loras"][0])
+                for arch in ("sdxl", "anima", "moss_image"):
+                    self.assertIn("incompatible", app.lora_catalog(arch)["loras"][0])
+                self.assertEqual(profiles.detect(tensors), "unknown")  # Not a checkpoint.
+
+    def test_krea_lora_requires_matching_pairs_and_respects_metadata(self):
+        tensors = {"blocks.0.attn.gate.lora_A.weight": [32, 6144],
+                   "blocks.0.attn.gate.lora_B.weight": [6144, 32],
+                   "blocks.0.attn.wk.lora_A.weight": [32, 6144]}
+        key = "blocks.0.attn.wk.lora_B.weight"
+        self.assertEqual(profiles.inspect(self.model("partial", tensors))[0], "unknown")
+        for i, shape in enumerate(([6144, 32], [1536, 8], [1536])):
+            file = self.model(f"wrong{i}", {**tensors, key: shape})
+            self.assertEqual(profiles.inspect(file)[0], "unknown")
+        tensors[key] = [1536, 32]
+        file = self.model("explicit", tensors, {"ss_base_model_version": "anima"})
+        self.assertEqual(profiles.inspect(file)[0], "anima")
+
     def test_project_switch_and_legacy_project(self):
         original = app.project_command("/project/save",dict(name="Old",form=dict(scenes=[],template="first")))
         for key in ("anima","moss_image"):
@@ -151,6 +199,83 @@ class ImageProfileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ControlNet"):
                 comfy.build(dict(data,controls=[{"model":"test"}]), "test", None, {})
 
+    def test_krea_amd_is_negotiated_and_preserves_conditioning(self):
+        self.enable("krea2")
+        file = self.model("krea2_turbo", KREA)
+        data = dict(checkpoint=file.name, size="1024x1024", prompt="teapot", negative_prompt="blur",
+                    seed=7, loras=[dict(id="ink", weight=.7)])
+
+        def graph(guidance=1):
+            return comfy.build(dict(data, guidance=guidance), "test", None,
+                               {"ink": "krea2_ink.safetensors"}, optimize=True)[0]
+
+        for replies in ([{}, {}], [RuntimeError("offline")], [{}, RuntimeError("offline")]):
+            with patch.object(comfy, "api", side_effect=replies):
+                stock = graph()
+                self.assertEqual(stock["encoder"]["class_type"], "CLIPLoader")
+                self.assertNotIn("amd", stock)
+                self.assertNotIn("sampleCuda", stock)
+        with patch.object(comfy, "api", return_value={"GenesectKreaAMD": {}}):
+            turbo = graph()
+            guided = graph(3)
+        self.assertNotIn("encoder", turbo)
+        self.assertEqual(turbo["amd"]["inputs"]["model"], ["base", 0])
+        self.assertEqual(turbo["lora0"]["inputs"]["model"], ["amd", 0])
+        self.assertEqual(turbo["sample"]["inputs"]["model"], ["lora0", 0])
+        self.assertEqual(turbo["pos"]["class_type"], "GenesectKreaText")
+        self.assertEqual(turbo["pos"]["inputs"]["text"], "teapot")
+        self.assertNotIn("negative", turbo["pos"]["inputs"])
+        self.assertEqual(turbo["neg"]["class_type"], "ConditioningZeroOut")
+        self.assertEqual(guided["pos"]["inputs"]["negative"], "blur")
+        self.assertEqual(guided["sample"]["inputs"]["negative"], ["pos", 1])
+        self.assertEqual(guided["sample"]["inputs"]["cfg"], 3)
+
+    def assert_cuda_graph(self, data, adapters, stock):
+        with patch.object(comfy, "memory_node", return_value="GenesectCudaConditioning"):
+            graph, _ = comfy.build(data, "test", None, adapters, optimize=True)
+        for stage in ("sample", "refine"):
+            if stage not in stock:
+                continue
+            name = stage + "Cuda"
+            sample = graph[stage]["inputs"]
+            original = stock[stage]["inputs"]
+            self.assertEqual(graph.pop(name), dict(class_type="GenesectCudaConditioning", inputs=dict(
+                model=original["model"], clip=["encoder", 0], latent=original["latent_image"],
+                positive=original["positive"], negative=original["negative"])))
+            self.assertEqual((sample["positive"], sample["negative"]), ([name, 0], [name, 1]))
+            sample.update(positive=original["positive"], negative=original["negative"])
+        self.assertEqual(graph, stock)
+
+    def test_cuda_keeps_prompts_loras_and_both_sampling_passes(self):
+        for arch, name, tensors, cfg in (("krea2", "krea2_turbo", KREA, 1),
+                                         ("krea2", "krea2_raw", KREA, 3.5),
+                                         ("moss_image", "moss_sft", MOSS, 2.5)):
+            with self.subTest(name=name):
+                self.enable(arch)
+                model = self.model(name, tensors)
+                data = dict(checkpoint=model.name, size="1024x1024", prompt="teapot", seed=7,
+                            negative_prompt="blur", guidance=cfg, loras=[dict(id="ink", weight=.7)],
+                            hires=dict(scale=1.5, denoise=.3))
+                adapters = {"ink": arch + "_ink.safetensors"}
+                stock, _ = comfy.build(data, "test", None, adapters)
+                self.assert_cuda_graph(data, adapters, stock)
+
+    def test_cuda_memory_node_negotiation(self):
+        required = dict.fromkeys(("clip", "model", "positive", "negative", "latent"))
+        spec = {"input": {"required": required}, "output": ["CONDITIONING", "CONDITIONING"]}
+
+        def info(path, timeout):
+            return {"GenesectCudaConditioning": spec} if path == "/object_info/GenesectCudaConditioning" else {}
+
+        with patch.object(comfy, "api", side_effect=info) as api:
+            for arch in ("sdxl", "sd15", "anima"):
+                self.assertIsNone(comfy.memory_node(arch))
+            api.assert_not_called()
+            for arch in ("krea2", "moss_image"):
+                self.assertEqual(comfy.memory_node(arch), "GenesectCudaConditioning")
+            del required["latent"]
+            self.assertIsNone(comfy.memory_node("krea2"))
+
     def test_krea_face_graphs_use_one_portrait_and_preserve_the_prompt(self):
         self.enable("krea2")
         model = self.model("krea2_turbo", KREA)
@@ -164,7 +289,7 @@ class ImageProfileTests(unittest.TestCase):
         self.loaders["LoraLoaderModelOnly"] = files
         self.loaders["LoraLoader"] = files + ["krea2_style.safetensors"]
         self.assertEqual(list(comfy.catalog().values()), ["krea2_style.safetensors"])
-        def node_info(path):
+        def node_info(path, timeout=8):
             return {path.split("/")[-1]: {"input": {"optional": dict.fromkeys(("ref_position", "image", "image1")),
                                                      "required": {"kv_cache": []}}}}
         for key, filename in zip(profiles.KREA_FACE, files):
@@ -178,7 +303,11 @@ class ImageProfileTests(unittest.TestCase):
                 self.assertEqual(json.loads(job["raw"])["options"]["krea_face"], face)
                 self.assertEqual(comfy.reference_images(data["options"]), [ref])
                 payload = {**data["options"], **data["images"][0], "loras":[dict(id="style", weight=.7)]}
-                graph, _ = comfy.build(payload, "test", None, {"style":"krea2_style.safetensors"})
+                stock, _ = comfy.build(payload, "test", None, {"style":"krea2_style.safetensors"})
+                self.assert_cuda_graph(payload, {"style":"krea2_style.safetensors"}, stock)
+                graph, _ = comfy.build(payload, "test", None, {"style":"krea2_style.safetensors"}, optimize=True)
+                self.assertEqual(graph["encoder"]["class_type"], "CLIPLoader")
+                self.assertEqual(graph["editLora"]["inputs"]["model"], ["amd", 0])
                 self.assertEqual(graph["editLora"]["inputs"]["lora_name"], filename)
                 self.assertEqual(graph["editLora"]["inputs"]["strength_model"], .95)
                 self.assertEqual(graph["lora0"]["inputs"]["model"], ["editLora", 0])
@@ -335,6 +464,33 @@ class ImageProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.prepare_job("/manual/start", dict(request, controls=[dict(card, model=name)]))
 
+    def test_editor_graph_uses_uploaded_pixels_and_only_masks_local_edits(self):
+        file = self.model("sdxl", dict(SD, **{"x.attn2.to_k.weight":[640,2048]}))
+        for tool in app.retouch.TOOLS:
+            with self.subTest(tool=tool):
+                p = dict(checkpoint=file.name, size="768x512", prompt="lamp", seed=1,
+                         retouch=dict(tool=tool, strength=.53))
+                if tool == "upscale":
+                    p["hires"] = dict(scale=2, upscaler="lanczos", denoise=0)
+                graph, size = comfy.build(p, "test", "source.png", {})
+                self.assertEqual(graph["input"]["inputs"]["image"], "source.png")
+                self.assertNotIn("empty", graph)
+                self.assertNotIn("latent", graph)
+                if tool == "upscale":
+                    self.assertEqual(size, (1536, 1024))
+                    self.assertEqual(graph["image"]["inputs"]["images"], ["scale", 0])
+                    self.assertNotIn("sample", graph)
+                    continue
+                self.assertEqual(graph["sample"]["inputs"]["denoise"], .53)
+                self.assertEqual(graph["encode"]["inputs"]["pixels"], ["input", 0])
+                if tool == "img2img":
+                    self.assertNotIn("mask", graph)
+                    self.assertEqual(graph["sample"]["inputs"]["latent_image"], ["encode", 0])
+                else:
+                    self.assertEqual(graph["mask"]["inputs"], dict(image="test_mask.png", channel="red"))
+                    self.assertEqual(graph["masked"]["class_type"], "SetLatentNoiseMask")
+                    self.assertEqual(graph["sample"]["inputs"]["latent_image"], ["masked", 0])
+
     def test_sdxl_union_still_applies_conditioning(self):
         file = self.model("sdxl", dict(SD, **{"x.attn2.to_k.weight":[640,2048]}))
         card = dict(kind="depth", model="xinsir-union-sdxl-promax.safetensors", first=True, hires=False,
@@ -365,6 +521,29 @@ class ImageProfileTests(unittest.TestCase):
         graph, _ = comfy.build(d,"test","original.png",{})
         self.assertIn("encode",graph)
         self.assertNotIn("empty",graph)
+
+    def test_moss_amd_keeps_both_prompts_and_reuses_them_for_refine(self):
+        self.enable("moss_image")
+        model = self.model("moss_sft", MOSS)
+        data = dict(checkpoint=model.name, size="1024x1024", prompt="teapot", seed=7,
+                    hires=dict(scale=1.5, denoise=.3))
+        stock, _ = comfy.build(data, "test", None, {})
+        for replies in ([{}, {}], [RuntimeError("offline")], [{}, RuntimeError("offline")]):
+            with patch.object(comfy, "api", side_effect=replies):
+                graph, _ = comfy.build(data, "test", None, {}, optimize=True)
+                self.assertEqual(graph, stock)
+        for negative in ("", "blur"):
+            with patch.object(comfy, "api", return_value={"GenesectMossConditioning": {}}):
+                graph, _ = comfy.build(dict(data, negative_prompt=negative), "test", None, {}, optimize=True)
+            self.assertEqual(graph["encoder"], stock["encoder"])
+            self.assertEqual(graph["pos"], stock["pos"])
+            self.assertEqual(graph["neg"]["class_type"], "CLIPTextEncode")
+            self.assertEqual(graph["neg"]["inputs"]["text"], negative)
+            self.assertEqual(graph["mossText"]["inputs"], dict(
+                clip=["encoder", 0], positive=["pos", 0], negative=["neg", 0]))
+            for stage in ("sample", "refine"):
+                self.assertEqual(graph[stage]["inputs"], dict(stock[stage]["inputs"],
+                                 positive=["mossText", 0], negative=["mossText", 1]))
 
     def test_moss_portrait_adapter_on_both_passes(self):
         self.enable("moss_image")
@@ -411,8 +590,14 @@ class ImageProfileTests(unittest.TestCase):
             self.assertEqual(graph["pos"]["inputs"]["text"], "a portrait")
             self.assertEqual(graph["neg"]["inputs"]["text"], "blur")
             self.assertEqual(graph["empty"]["class_type"], "EmptyFlux2LatentImage")
+            with patch.object(comfy, "api", return_value={**spec, "GenesectMossConditioning": {}}):
+                optimized, _ = comfy.build(payload, "test", None, {}, optimize=True)
+            self.assert_cuda_graph(payload, {}, graph)
+            self.assertEqual(optimized["mossFace"], graph["mossFace"])
             for stage in ("sample", "refine"):
                 self.assertEqual(graph[stage]["inputs"]["model"], ["mossFace", 0])
+                self.assertEqual(optimized[stage]["inputs"]["model"], ["mossFace", 0])
+                self.assertEqual(optimized[stage]["inputs"]["positive"], ["mossText", 0])
             for key in ("moss_edit", "krea_face"):
                 with self.assertRaisesRegex(ValueError, "один режим"):
                     app.prepare_job("/manual/start", {**request, key: face})
@@ -463,6 +648,12 @@ class ImageProfileTests(unittest.TestCase):
             self.assertIn("image 2", graph["pos"]["inputs"]["prompt"])
             self.assertIn("clothing", graph["pos"]["inputs"]["prompt"])
             self.assertEqual(graph["neg"]["inputs"]["prompt"], "blur")
+            with patch.object(comfy, "api", return_value={"GenesectMossConditioning": {}}):
+                optimized, _ = comfy.build(payload, "test", None, {}, optimize=True)
+            self.assert_cuda_graph(payload, {}, graph)
+            for name in ("pos", "neg", "encoder", "editLora", "slg"):
+                self.assertEqual(optimized[name], graph[name])
+            self.assertEqual(optimized["sample"]["inputs"]["negative"], ["mossText", 1])
             self.assertEqual(payload["prompt"], "a portrait")
             with self.assertRaisesRegex(ValueError, "только для MOSS"):
                 app.moss_edit_settings(edit, "sdxl")

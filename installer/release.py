@@ -23,7 +23,8 @@ import release_sources as sources
 
 KEY = Path(os.environ["LOCALAPPDATA"]) / "GenesectRelease/Keracy-genesect-releases.dpapi"
 TOOL = DESKTOP / "dist/ReleaseSignature.exe"
-REPO = sources.PUBLIC_REPO
+REPO = sources.REPO
+# Installed clients compare this legacy ID with the signed feed and app.zip.
 UPDATE_ID = "Keracy/genesect-releases"
 GH = DESKTOP / ".tools/github/bin/gh.exe"
 if not GH.exists():
@@ -32,7 +33,7 @@ if not GH.exists():
 
 def gh(*args, capture=False):
     return subprocess.run([GH,*args], cwd=ROOT, check=True, stdout=subprocess.PIPE if capture else None,
-                          encoding="utf-8").stdout
+                          env=dict(os.environ, GH_HOST="github.com"), encoding="utf-8").stdout
 
 
 def sync_version(v):
@@ -128,7 +129,7 @@ def publish(out, config, release, assets):
 
 def confirm(args, v):
     return not args.local and (args.publish or input(
-        f"Сохранить версию в {sources.REPO} и публично выложить исходники и пакеты v{v} в {REPO}? Введите YES > "
+        f"Отправить main и тег v{v}, опубликовать пакеты и обновить канал в {REPO}? Введите YES > "
     ).strip() == "YES")
 
 
@@ -161,6 +162,7 @@ def main():
         print("Подпись и файлы проверены",out)
         if confirm(args, v):
             publish(out,config,release,assets)
+            print(f"https://github.com/{REPO}/releases/tag/v{v}")
         return
     current = updates.read_json(DESKTOP/"src-tauri/tauri.conf.json")["version"]
     v = args.version or input(f"Текущая версия {current}. Новая версия (например 0.2.0 или 0.2.0-beta.1) > ").strip()

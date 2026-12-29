@@ -24,7 +24,10 @@ await mkdir(out, { recursive: true });
 await mkdir(join(dist, 'genesect_nodes'), { recursive: true });
 for (const name of [
   'genesect_nodes.yaml',
+  'genesect_nodes/cuda_memory.py',
   'genesect_nodes/finish.py',
+  'genesect_nodes/krea_amd.py',
+  'genesect_nodes/moss_amd.py',
   'genesect_nodes/moss_ref_fast.py',
   'genesect_nodes/comfyui-krea2edit/__init__.py',
   'genesect_nodes/comfyui-krea2edit/pyproject.toml',
@@ -43,6 +46,7 @@ for (const name of [
   'genesect_storage.py',
   'genesect_profiles.py',
   'genesect_adaptive.py',
+  'genesect_retouch.py',
   'genesect_queue.py',
   'genesect_gallery.py',
 ]) {

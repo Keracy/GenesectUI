@@ -1778,7 +1778,7 @@ export function mountCards(ui) {
       $('editPose').hidden = !item.cards.some(
         (c) => c.kind === 'openpose' && (item.editable || c.source !== c.map)
       );
-      $('insertSet').hidden = ui.studioModeIndex === 3;
+      $('insertSet').hidden = ui.studioModeIndex >= 3;
       $('managePoses').hidden = newScene || $('insertSet').hidden;
       $('insertSet').textContent = newScene
         ? 'Добавить в новую сцену'

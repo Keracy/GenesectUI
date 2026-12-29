@@ -56,6 +56,21 @@ class WorkspaceTest(unittest.TestCase):
             path.with_suffix(".txt").write_text("sample")
         return parent
 
+    def test_editor_missing_frames(self):
+        folder = self.series("0001")
+        picture = dict(series=folder.name, file="0001_1.png")
+        other = dict(series=folder.name, file="0002_2.png")
+        key = app.store_preview(app.retouch.png(app.Image.new("RGB", (64, 64), "white")))
+        frames = [picture, other, picture, dict(source=key), dict(source="0" * 64)]
+        self.assertEqual(self.request("studio/missing", frames=frames)["missing"], [4])
+        self.request("picture/trash", **picture)
+        self.assertEqual(self.request("studio/missing", frames=frames)["missing"], [0, 2, 4])
+        self.request("picture/restore", **picture)
+        (folder / other["file"]).unlink()
+        self.assertEqual(self.request("studio/missing", frames=frames)["missing"], [1, 4])
+        with patch.object(app, "gallery_file", side_effect=PermissionError()):
+            self.assertEqual(self.request("studio/missing", frames=[picture])["missing"], [])
+
     def test_gallery_settings_use_the_recorded_frame_and_preserve_zero(self):
         folder = self.series("0001")
         opts = dict(backend="comfy", checkpoint="old.safetensors", sampler="euler", scheduler="normal",

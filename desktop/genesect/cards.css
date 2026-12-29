@@ -20,7 +20,6 @@ body.viewOnly :is(#cardDock,main>.heightGrip),main>.heightGrip:has(+#cardDock[hi
 #dockTabs button{flex:none;min-height:44px;position:relative;font-size:14px;font-weight:600}
 #dockTabs button[aria-selected=true],#dockTabs button:hover,#dockToggle:hover{color:var(--text)}
 #dockTabs button[aria-selected=true]::after{content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--accent)}
-#dockTabs button:focus-visible{outline-offset:-2px}
 #dockTabs span{margin:0;color:var(--muted);font:12px var(--mono)}
 #cardDock:has(#sceneError:not(:empty)) #sceneTab::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--danger)}
 #dockToggle{width:32px;height:32px;flex:none;justify-content:center;border-radius:6px}
@@ -29,7 +28,6 @@ body.viewOnly :is(#cardDock,main>.heightGrip),main>.heightGrip:has(+#cardDock[hi
 #dockView{display:flex;flex:none;gap:2px;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:2px}
 #dockView button{display:grid;place-items:center;min-height:0;width:32px;height:26px;padding:0;border:0;border-radius:5px;background:none;color:var(--muted)}
 #dockView button:hover{color:var(--text);background:var(--hover)}
-#dockView button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
 #dockView svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round}
 #dockActions,#dockBatch{display:flex;align-items:center;gap:8px}
 #dockActions{flex:none}
@@ -194,7 +192,6 @@ body.manualMode #cardDock #castError{display:none}
 }
 #cardDock[data-view=cards] .deckRow{position:relative;padding:0;gap:0;overflow:hidden}
 #cardDock[data-view=cards] .deckEdit{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:75% 25%;gap:0;align-items:stretch}
-#cardDock[data-view=cards] .deckEdit:focus-visible{outline-offset:-2px}
 #cardDock[data-view=cards] .deckThumb{width:100%;height:100%;aspect-ratio:auto;border-radius:0;font-size:28px;background:var(--control)}
 #cardDock[data-view=cards] .deckLabel{align-content:center;padding:0 8px;text-align:center}
 #cardDock[data-view=cards] .deckLabel b{font-size:13px}
@@ -223,7 +220,6 @@ body.manualMode #cardDock #castError{display:none}
  display:grid;width:100%;height:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:75% 25%;
  padding:0;gap:0;align-items:stretch;text-align:center
 }
-#cardDock[data-view=cards] .sceneEdit:focus-visible{outline-offset:-2px}
 #cardDock[data-view=cards] .sceneCover{display:grid;place-items:center;position:relative;background:var(--control);color:var(--muted)}
 .sceneCover svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.5}
 .sceneCover:has(img:not([hidden])) svg{display:none}
@@ -281,7 +277,6 @@ body.manualMode #cardDock #castError{display:none}
 #libraryHeading{margin:0;flex:none;font:600 20px/1.3 var(--ui);outline:none}
 #libraryKinds{min-width:0;height:100%;gap:24px;flex-wrap:nowrap;overflow:auto;scrollbar-width:none}
 #libraryPanel #libraryKinds button{height:100%;flex:none;padding:0 2px;background:none;color:var(--sub);border:0;border-radius:0;white-space:nowrap;font-size:14px}
-#libraryPanel #libraryKinds button:focus-visible{outline-offset:-3px}
 #libraryPanel #libraryKinds button[aria-pressed=true]{color:var(--text);box-shadow:inset 0 -2px var(--accent)}
 #libraryPanel #libraryKinds button:hover{color:var(--accent)}
 #libraryPanel #closeLibrary,#cropClose{margin-left:auto;background:none;color:var(--sub);width:36px;font-size:24px;padding:0;border:none}
@@ -302,7 +297,6 @@ body.manualMode #cardDock #castError{display:none}
 #libraryRows:empty,#sceneDraft:empty{display:none}
 #libraryRows .deckRow{display:block;position:relative;min-width:0;padding:0;overflow:hidden}
 #libraryRows .deckEdit{display:grid;grid-template-columns:minmax(0,1fr);padding:0;border:0;background:none;width:100%;text-align:left}
-#libraryRows .deckEdit:focus-visible{outline-offset:-3px}
 #libraryRows .deckThumb{width:100%;border-radius:0;background:var(--control);font-size:36px}
 #libraryRows .deckLabel{padding:10px 12px 12px;gap:5px}
 #libraryPanel .poseThumb img{object-fit:contain;background:#090909}
@@ -464,7 +458,8 @@ body.manualMode #cardDock #castError{display:none}
 #cropHeading{margin:0;font-size:18px}
 #cropHint{margin:-6px 0 14px;color:var(--sub);font-size:13px;line-height:1.45}
 #cropArea{position:relative;width:min(100%,max(128px,100dvh - 290px));aspect-ratio:1;margin:auto;overflow:hidden;border-radius:6px;background:var(--field)}
-#cropCanvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none;outline-offset:-3px}
+#cropCanvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none;outline:none}
+#cropDialog:has(#cropCanvas:focus-visible) #cropHint{color:var(--accent)}
 #cropCanvas:active{cursor:grabbing}
 #cropArea:has(canvas:active)::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,#fff7 1px,transparent 1px),linear-gradient(to bottom,#fff7 1px,transparent 1px);background-size:33.333% 33.333%}
 .cropScale{display:flex;align-items:center;gap:12px;margin:16px 0}
@@ -478,7 +473,6 @@ body.manualMode #cardDock #castError{display:none}
 #libraryView{display:flex;gap:2px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--field)}
 #libraryPanel #libraryView button{display:grid;place-items:center;width:34px;min-height:30px;padding:0;border:0;border-radius:5px;color:var(--muted);background:none}
 #libraryView svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round}
-#libraryPanel #libraryView button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
 #libraryPanel[data-view=list] #libraryRows{grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:8px}
 #libraryPanel[data-view=list] .deckEdit{grid-template-columns:60px minmax(0,1fr);align-items:center;text-align:left}
 #libraryPanel[data-view=list] .libraryBadge{display:none}

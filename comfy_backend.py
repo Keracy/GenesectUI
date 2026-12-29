@@ -601,7 +601,26 @@ def krea_face_graph(add, token, p, model, clip, vae):
     return positive, negative, patch
 
 
-def build(p, token, source, adapters):
+def memory_node(arch):
+    # Ask the running ComfyUI. The desktop and the worker can use different GPUs.
+    rocm = {"krea2": "GenesectKreaAMD", "moss_image": "GenesectMossConditioning"}.get(arch)
+    if not rocm:
+        return None
+    try:
+        if rocm in api(f"/object_info/{rocm}", timeout=2):
+            return rocm
+        cuda = "GenesectCudaConditioning"
+        spec = api(f"/object_info/{cuda}", timeout=2).get(cuda, {})
+        required = spec.get("input", {}).get("required", {})
+        if (required.keys() == {"model", "clip", "latent", "positive", "negative"}
+                and spec.get("output") == ["CONDITIONING", "CONDITIONING"]):
+            return cuda
+    except RuntimeError:
+        pass  # An external or older ComfyUI can run the standard graph.
+    return None
+
+
+def build(p, token, source, adapters, *, optimize=False):
     w,h=map(int,p["size"].split("x"))
     graph={}
     def add(node_id,kind,**inputs):
@@ -632,9 +651,15 @@ def build(p, token, source, adapters):
             if not kind or kind != control.get("kind"):
                 raise ValueError("Выберите модель ControlNet LLLite для соответствующей карты Anima.")
         check_adapter(dirs, "controlnet", control["model"], arch)
+    memory = memory_node(arch) if optimize else None
+    amd_krea = memory == "GenesectKreaAMD"
     if profile["clip_type"]:
         model=add("base",profile["loader"],unet_name=ckpt,weight_dtype="default")
-        clip=add("encoder","CLIPLoader",clip_name=p["text_encoder"],type=profile["clip_type"])
+        if amd_krea:
+            model = add("amd", "GenesectKreaAMD", model=model)
+        # Image-conditioned adapters need the encoder itself for vision tokens.
+        if not amd_krea or face:
+            clip=add("encoder","CLIPLoader",clip_name=p["text_encoder"],type=profile["clip_type"])
         vae=add("vae","VAELoader",vae_name=p["vae"])
         if "shift" in profile["defaults"] and p["shift"] != profile["defaults"]["shift"]:
             model=add("shift","ModelSamplingAuraFlow",model=model,shift=p["shift"])
@@ -679,15 +704,30 @@ def build(p, token, source, adapters):
         positive = add("pos", "TextEncodeMOSSImageEdit", prompt="\n".join([*instructions, p["prompt"]]), **conditioning)
         negative = add("neg", "TextEncodeMOSSImageEdit", prompt=p.get("negative_prompt",""), **conditioning)
     else:
-        positive=add("pos","CLIPTextEncode",clip=clip,text=p["prompt"])
-        if arch == "krea2" and (p["guidance"] == 1 or not p.get("negative_prompt")):
-            negative=add("neg","ConditioningZeroOut",conditioning=positive)
+        zero = arch == "krea2" and (p["guidance"] == 1 or not p.get("negative_prompt"))
+        if amd_krea:
+            prompts = {} if zero else {"negative": p["negative_prompt"]}
+            positive = add("pos", "GenesectKreaText", clip_name=p["text_encoder"], text=p["prompt"], **prompts)
         else:
-            negative=add("neg","CLIPTextEncode",clip=clip,text=p.get("negative_prompt",""))
+            positive = add("pos", "CLIPTextEncode", clip=clip, text=p["prompt"])
+        if zero:
+            negative = add("neg", "ConditioningZeroOut", conditioning=positive)
+        elif amd_krea:
+            negative = ["pos", 1]
+        else:
+            negative = add("neg", "CLIPTextEncode", clip=clip, text=p.get("negative_prompt", ""))
+    if memory == "GenesectMossConditioning":
+        positive = add("mossText", "GenesectMossConditioning", clip=clip, positive=positive, negative=negative)
+        negative = ["mossText", 1]
     loaded_controls = {}
     def sample(node,latent,steps,denoise):
         pos,neg = positive,negative
         stage_model = patch_face(node, latent) if face else model
+        if memory == "GenesectCudaConditioning":
+            # Use this pass's actual model and latent size, including references and hires.
+            pos = add(node + "Cuda", memory, model=stage_model, clip=clip, latent=latent,
+                      positive=pos, negative=neg)
+            neg = [pos[0], 1]
         stage = "first" if node=="sample" else "hires"
         for i,control in enumerate(p.get("controls",[])):
             if not control[stage]:
@@ -713,7 +753,15 @@ def build(p, token, source, adapters):
                    seed=p["seed"],steps=steps,cfg=p["guidance"],
                    sampler_name=p["sampler"],scheduler=p["scheduler"],
                    latent_image=latent,denoise=denoise)
-    if source is None:
+    retouch = p.get("retouch")
+    if retouch and not spec:
+        pixels = add("input", "LoadImage", image=source)
+        latent = add("encode", "VAEEncode", pixels=pixels, vae=vae)
+        if retouch["tool"] in ("inpaint", "outpaint"):
+            mask = add("mask", "LoadImageMask", image=token+"_mask.png", channel="red")
+            latent = add("masked", "SetLatentNoiseMask", samples=latent, mask=mask)
+        latent = sample("sample", latent, p["steps"], retouch["strength"])
+    elif source is None:
         empty = "EmptySD3LatentImage" if face and face["adapter"] == "identity_v2" else profile["latent"]
         latent=sample("sample",add("empty",empty,width=w,height=h,batch_size=1),p["steps"],1.)
     elif source.endswith(".latent"):
@@ -746,14 +794,14 @@ def build(p, token, source, adapters):
                 # The network has a fixed scale. Keep the requested output size and 2048 px limit.
                 method = "lanczos"
             pixels=add("scale","ImageScale",image=pixels,upscale_method=method,width=width,height=height,crop="disabled")
-            if neural and spec["denoise"] == 0:
+            if (neural or retouch) and spec["denoise"] == 0:
                 add("image","SaveImage",images=pixels,filename_prefix=token)
                 return graph,(width,height)
             latent=add("encode","VAEEncode",pixels=pixels,vae=vae)
         if spec["denoise"]>0:
             latent=sample("refine",latent,spec.get("steps",15),spec["denoise"])
         w,h=width,height
-    else:
+    elif not retouch:
         add("latent","SaveLatent",samples=latent,filename_prefix=token)
     pixels=add("decode","VAEDecode",samples=latent,vae=vae)
     add("image","SaveImage",images=pixels,filename_prefix=token)
@@ -811,6 +859,11 @@ def render(p, progress, *, original=None, saved=None, latent_only=False, decode_
     ws=job=None
     inputs=[]
     try:
+        if p.get("_edit_mask"):
+            path = HOME/"input"/(token+"_mask.png")
+            with path.open("xb") as file:
+                inputs.append(path)
+                file.write(p["_edit_mask"])
         for i, ref in enumerate(reference_images(p)):
             path = HOME/"input"/f"{token}_ref{i}.png"
             with path.open("xb") as file:
@@ -832,7 +885,8 @@ def render(p, progress, *, original=None, saved=None, latent_only=False, decode_
         if decode_only:
             graph,dimensions=decode_graph(p,token,source.name)
         else:
-            graph,dimensions=build(p,token,source.name if source else None,catalog() if p.get("loras") else {})
+            graph, dimensions = build(p, token, source.name if source else None,
+                                      catalog() if p.get("loras") else {}, optimize=True)
         if latent_only:
             # SaveLatent is itself an output node. Skip both VAE and PNG encoding.
             del graph["decode"], graph["image"]
@@ -894,7 +948,7 @@ def render(p, progress, *, original=None, saved=None, latent_only=False, decode_
         png=image("image")
         if "previousImage" in graph:
             progress["previous_png"] = image("previousImage")
-        latent=read("latent","latents","latent") if not spec and not decode_only else None
+        latent=read("latent","latents","latent") if not spec and not decode_only and not p.get("retouch") else None
         return png,latent
     finally:
         progress.pop("pass_id", None)

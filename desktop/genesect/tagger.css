@@ -9,7 +9,6 @@
 :is(#taggerPage,#tagGeneration) button:not(.primary,.hintButton){background:var(--control);border:1px solid var(--edge);color:var(--text)}
 :is(#taggerPage,#tagGeneration) button:not(.primary,.hintButton):hover:enabled{background:var(--hover);border-color:var(--accent)}
 :is(#taggerPage,#tagGeneration) button:disabled{cursor:default}
-:is(#taggerPage,#tagGeneration) :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 :is(#taggerPage,#tagGeneration) :is(.tagHeading,.tagTools,.tagGroupHead,.tagActions,.tagFooter){display:flex;align-items:center;gap:12px}
 #taggerPage .tagHeading{padding:0 var(--tag-pad);min-height:60px;border-bottom:1px solid var(--edge);background:var(--panel)}
 #taggerPage .tagCaption{display:flex;align-items:baseline;gap:2px 16px;flex-wrap:wrap}
@@ -62,7 +61,6 @@
 .tagPicker{padding-top:20px;border-right:1px solid var(--line)}
 #tagDestination{display:flex;gap:4px;background:var(--field);margin:0 24px 12px;padding:4px;border-radius:8px}
 #tagGeneration #tagDestination button{flex:1;background:none;color:var(--sub);border:0;min-height:30px}
-#tagGeneration #tagDestination button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
 #tagGeneration #tagDestination button:hover{color:var(--text)}
 #tagChoices{overflow:auto;overscroll-behavior:contain;padding:0 24px 20px}
 .tagPrompts{padding:20px 24px 24px;overflow:auto}

@@ -10,6 +10,7 @@
 <button id="manualTab" type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="glyph g-single" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1ZM3 17l6-6 4 4 3-3 5 5M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>Обычная генерация</button>
 <button id="labTab" type="button" role="tab" aria-selected="false" tabindex="-1"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M8 13h8"/></svg>Тест LoRA</button>
 <button type="button" id="videoTab" role="tab" aria-selected="false" tabindex="-1"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4Z"/></svg>Видео</button>
+<button type="button" id="retouchTab" role="tab" aria-selected="false" tabindex="-1">Редактор</button>
 </div>
 <nav class="headNav" aria-label="Инструменты">
 <a id="taskJump" href="#task"><svg class="glyph g-activity" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span id="jumpLabel">Задача</span></a>
@@ -669,6 +670,115 @@
  </div>
 </aside>
 </main>
+<div id="retouch" hidden>
+ <div id="rtDesk">
+  <div class="rtHead">
+   <h1>Редактор</h1>
+   <button id="rtFile" type="button">Открыть файл</button>
+   <input id="rtInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+   <button id="rtGallery" type="button">Из галереи</button>
+   <span class="rtSpace"></span>
+   <button id="rtMinus" type="button" aria-label="Уменьшить">−</button>
+   <button id="rtFit" type="button" title="Вписать изображение. Колесо — масштаб, средняя кнопка или Shift + ЛКМ — перемещение.">Вписать</button>
+   <button id="rtPlus" type="button" aria-label="Увеличить">+</button>
+   <button id="rtTogglePanel" type="button" aria-controls="rtPanel" aria-expanded="true" title="Скрыть панель инструментов"></button>
+  </div>
+  <div id="rtViewport">
+   <div id="rtWelcome">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="6" width="36" height="34" rx="6"/><path d="M4 31l11-11 9 9 4-4M23 41l2-8L40 18a3.5 3.5 0 0 1 5 5L30 39zM37 21l5 5"/><circle cx="29" cy="15" r="3"/></svg>
+    <h2>Откройте изображение</h2>
+    <p>Перетащите файл сюда или вставьте из буфера обмена</p>
+    <button id="rtBrowse" class="primary" type="button">Выбрать файл</button>
+   </div>
+   <div id="rtSurface" hidden>
+    <img id="rtAfter" alt="Текущая версия" draggable="false">
+    <canvas id="rtMask" tabindex="0" aria-label="Маска перерисовки" aria-keyshortcuts="Control+Z Control+Y Control+Shift+Z"></canvas>
+    <div id="rtCursor" hidden></div>
+    <div id="rtBefore" hidden><img alt="До правки" draggable="false"></div>
+    <div id="rtSplit" hidden></div>
+   </div>
+  </div>
+  <div id="rtCompareBar">
+   <span id="rtSize"></span>
+   <span class="rtSpace"></span>
+   <select id="rtBase" aria-label="С чем сравнить" hidden><option value="parent">До правки</option><option value="original">Оригинал</option></select>
+   <input id="rtRange" type="range" min="0" max="100" step="any" value="50" aria-label="Граница до и после" hidden>
+   <button type="button" id="rtCompare" aria-pressed="false" disabled>До / После</button>
+  </div>
+  <div id="rtTimeline">
+   <div class="rtHead"><strong>История изменений</strong><small id="rtCount"></small><span class="rtSpace"></span>
+    <button type="button" id="rtUndo">Назад</button><button type="button" id="rtRedo">Вперёд</button>
+    <button type="button" id="rtTrash" class="danger" aria-keyshortcuts="Delete" aria-label="Убрать кадр из истории" disabled>
+     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg>
+    </button>
+   </div>
+   <div id="rtHistory" role="group" aria-label="Версии изображения"></div>
+   <div id="rtRestoreBar" class="undoBar" hidden><span id="rtRestoreText" role="status"></span><button type="button" id="rtRestore">Отменить</button></div>
+  </div>
+ </div>
+ <div id="rtPanel">
+  <div id="rtScroll">
+   <div class="rtHead"><h2>Инструменты</h2></div>
+   <div id="rtTools" role="group" aria-label="Инструмент">
+    <button type="button" data-tool="inpaint"><svg viewBox="0 0 24 24"><path d="m9 14 9-11a2 2 0 0 1 3 3l-11 9M9 14q-4-2-5 3l-2 4q12 0 7-7Z"/></svg>Inpaint</button>
+    <button type="button" data-tool="outpaint"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Outpaint</button>
+    <button type="button" data-tool="img2img"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="16" height="16" rx="3"/><path d="M3 16l5-5 6 6 2-2 3 3M18 1v8m-4-4h8"/></svg>Img2Img</button>
+    <button type="button" data-tool="upscale"><svg viewBox="0 0 24 24"><path d="M3 15V3h6m0 18h12V15M13 3h8v8m0-8-10 10"/><rect x="3" y="15" width="6" height="6" rx="1"/></svg>Upscale</button>
+   </div>
+   <p id="rtHint"></p>
+   <div id="rtPaint">
+    <div class="rtHead"><button type="button" id="rtBrush" aria-pressed="true">Кисть</button><button type="button" id="rtEraser" aria-pressed="false">Ластик</button><span class="rtSpace"></span><button type="button" id="rtClear">Очистить</button></div>
+    <div class="rtHead"><label for="rtRadius">Размер кисти</label><output id="rtRadiusText" for="rtRadius"></output></div>
+    <input id="rtRadius" type="range" min="2" max="320" value="64">
+    <div class="rtHead"><label for="rtFeather">Растушёвка маски</label><output id="rtFeatherText" for="rtFeather"></output></div>
+    <input id="rtFeather" type="range" min="0" max="64" value="16">
+   </div>
+   <div id="rtExtend" hidden>
+    <div class="rtGrid">
+     <label for="rtLeft">Слева, px<input id="rtLeft" type="number" min="0" max="2048" value="128"></label>
+     <label for="rtRight">Справа, px<input id="rtRight" type="number" min="0" max="2048" value="128"></label>
+     <label for="rtTop">Сверху, px<input id="rtTop" type="number" min="0" max="2048" value="0"></label>
+     <label for="rtBottom">Снизу, px<input id="rtBottom" type="number" min="0" max="2048" value="0"></label>
+    </div>
+   </div>
+   <div id="rtScaleBox" hidden>
+    <label for="rtScale">Увеличение</label>
+    <select id="rtScale"><option value="1.5">1,5×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="4">4×</option></select>
+    <label for="rtMethod">Апскейлер</label>
+    <select id="rtMethod" data-upscaler><option value="lanczos">Lanczos</option></select>
+   </div>
+   <div id="rtPromptBox">
+    <div id="rtInpaintHeading" class="hintField">
+     <label id="rtPromptLabel" data-hint="inpaint" for="rtInpaintPrompt">Промпт Inpaint</label>
+    </div>
+    <label id="rtGeneralLabel" for="rtPrompt" hidden>Промпт</label>
+    <div id="rtPromptModes" role="group" aria-label="Промпт для Inpaint" hidden>
+     <button type="button" id="rtUseSource" aria-controls="rtPrompt">Полный</button>
+     <button type="button" id="rtUseSeparate" aria-controls="rtInpaintPrompt">Отдельный</button>
+    </div>
+    <textarea id="rtPrompt" maxlength="16000" spellcheck="false" placeholder="Опишите желаемый результат" hidden></textarea>
+    <textarea id="rtInpaintPrompt" maxlength="16000" spellcheck="false" placeholder="Опишите, что должно быть внутри маски"></textarea>
+   </div>
+   <div class="rtHead"><label for="rtStrength">Сила изменений</label><output for="rtStrength" id="rtStrengthText"></output></div>
+   <input id="rtStrength" type="range" min="1" max="100" value="65">
+   <div id="rtLoras">
+    <details class="loraPanel"><summary><span>LoRA</span><span></span></summary></details>
+    <p id="rtLoraHint" hidden>Чтобы применить LoRA, увеличьте силу изменений выше 0%.</p>
+   </div>
+   <details id="rtExtra"><summary>Дополнительно</summary>
+    <label for="rtNeg">Негативный промпт</label><textarea id="rtNeg" maxlength="16000"></textarea>
+    <div class="rtGrid"><label for="rtSteps">Шаги<input id="rtSteps" type="number" min="1" max="100" placeholder="Авто"></label>
+    <label for="rtGuide">Guidance<input id="rtGuide" type="number" min="0" step="0.1" placeholder="Авто"></label></div>
+    <label for="rtSeed">Seed<input id="rtSeed" type="number" min="0" placeholder="Случайный"></label>
+   </details>
+  </div>
+  <div id="rtFoot">
+   <button type="button" id="rtModel" title="Выбрать модель в настройках"></button>
+   <p id="rtStatus" role="status"></p>
+   <button type="button" id="rtRun" class="primary" disabled>Перерисовать</button>
+  </div>
+ </div>
+</div>
 <dialog id="stylePicker" aria-labelledby="styleTitle">
  <div class="styleHeader">
   <h1 id="styleTitle">Выбрать стиль</h1>
@@ -1657,22 +1767,42 @@
 <div class="row"><button id="cancelUpscale" type="button">Отмена</button>
 <button id="runUpscale" type="submit" class="primary">Запустить Upscale</button></div>
 </form></dialog>
-<dialog id="detail" aria-labelledby="detailTitle">
+<dialog id="detail" aria-labelledby="detailTitle" autofocus>
 <h1 id="detailTitle" class="srOnly">Просмотр кадра</h1>
 <div id="viewerBar">
-<button id="closeDetail" type="button" aria-label="К галерее" title="К галерее (Esc)"><svg aria-hidden="true"><use href="#icon-grid"/></svg><span>К галерее</span></button>
+<div id="viewerNav" role="group" aria-label="Текущий кадр">
+<button id="closeImage" type="button" aria-label="К галерее"><svg aria-hidden="true"><use href="#icon-grid"/></svg><span>К галерее</span></button>
 <span id="framePosition" role="status"></span>
-<div class="zoomSlot">
+<button id="frameFavorite" type="button" data-action="favorite" aria-label="Избранное" aria-pressed="false" aria-keyshortcuts="F"><svg aria-hidden="true"><use href="#icon-star"/></svg></button>
+</div>
 <div id="zoomTools" role="group" aria-label="Масштаб изображения">
 <button id="zoomOut" type="button" aria-label="Уменьшить" title="Уменьшить (−)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
 <button id="zoomReset" type="button" aria-label="Вписать в окно" title="Вписать в окно (0)">100%</button>
 <button id="zoomIn" type="button" aria-label="Увеличить" title="Увеличить (+)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12M10 4v12"/></svg></button>
-</div></div>
+</div>
 <div id="viewerTools">
-<div id="frameActions"></div>
+<div id="frameActions" role="group" aria-label="Действия с кадром">
+<button type="button" data-action="repeat" title="Повторить с изменениями в обычной генерации" aria-label="Повторить"><svg aria-hidden="true"><use href="#icon-repeat"/></svg><span>Повторить</span></button>
+<button type="button" data-action="retouch" data-glyph="edit" title="В редактор" aria-label="В редактор"><span>В редактор</span></button>
+<button type="button" data-action="restore" title="Восстановить" aria-label="Восстановить" hidden><svg aria-hidden="true"><use href="#icon-restore"/></svg><span>Восстановить</span></button>
+<button id="frameMore" type="button" aria-label="Ещё действия с кадром" aria-haspopup="menu" aria-expanded="false" commandfor="frameMenu" command="toggle-popover">Ещё<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+<div id="frameMenu" popover="auto">
+<div focusgroup="menu nomemory" aria-labelledby="frameMore">
+<button type="button" data-action="upscale" data-glyph="expand" aria-haspopup="dialog">Увеличить (Upscale)</button>
+<button type="button" data-action="reference" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#icon-reference"/></svg>В референсы</button>
+<button type="button" data-action="video" data-glyph="video">В видео</button>
+<button type="button" data-action="lab"><svg aria-hidden="true"><use href="#icon-lab"/></svg>В тест LoRA</button>
+<hr aria-hidden="true">
+<button type="button" class="danger" data-action="trash" aria-keyshortcuts="Delete"><svg aria-hidden="true"><use href="#icon-trash"/></svg>В корзину<kbd aria-hidden="true">Del</kbd></button>
+<button type="button" class="danger" data-action="erase" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#icon-trash"/></svg>Удалить навсегда</button>
+</div>
+</div>
+</div>
+<div id="viewerPanels" role="group" aria-label="Панели просмотра">
 <button id="toggleStrip" type="button" aria-expanded="true" aria-controls="filmstrip" aria-label="Лента" title="Лента миниатюр"><svg aria-hidden="true"><use href="#icon-film"/></svg><span class="optionalLabel">Лента</span></button>
 <button id="togglePrompt" type="button" aria-expanded="false" aria-controls="frameInfo" aria-label="Промпт" title="Промпт и параметры (I)"><svg aria-hidden="true"><use href="#icon-info"/></svg><span class="optionalLabel">Промпт</span></button>
-<button id="closeImage" type="button" autofocus aria-label="Закрыть изображение" title="Закрыть изображение и вернуться в галерею (Esc)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+</div>
+<button id="exitGallery" type="button" aria-label="Закрыть галерею" data-glyph="close"></button>
 </div></div>
 <div id="detailBody">
 <div id="stage">
@@ -1693,7 +1823,7 @@
 <div id="frameLoras"></div>
 </div>
 <div id="framePrompt"></div>
-<p class="shortcuts"><kbd>←</kbd> <kbd>→</kbd> Листать кадры<br><kbd>F</kbd> Избранное · <kbd>Del</kbd> В корзину<br><kbd>+</kbd> <kbd>−</kbd> Масштаб · <kbd>0</kbd> Вписать<br><kbd>I</kbd> Промпт · <kbd>Esc</kbd> К галерее</p>
+<p class="shortcuts"><kbd>←</kbd> <kbd>→</kbd> Листать кадры<br><span id="frameEditKeys"><kbd>F</kbd> Избранное · <kbd>Del</kbd> В корзину<br></span><kbd>+</kbd> <kbd>−</kbd> Масштаб · <kbd>0</kbd> Вписать<br><kbd>I</kbd> Промпт · <kbd>Esc</kbd> <span id="frameEscape"></span></p>
 </aside>
 </div>
 <nav id="filmstrip" aria-label="Соседние кадры"></nav>

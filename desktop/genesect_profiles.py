@@ -154,6 +154,29 @@ def detect(tensors):
     return next((key for key, spec in PROFILES.items() if spec["match"](tensors)), "unknown")
 
 
+def _krea2_lora(tensors):
+    # Some exports omit all metadata. Match two projections in the same
+    # Krea block, allowing arbitrary LoRA ranks and both naming conventions.
+    for name in tensors:
+        if not name.endswith((".lora_A.weight", ".lora_down.weight")):
+            continue
+        match = re.fullmatch(r"((?:.*[._])?blocks[._]\d+[._]attn[._])gate\.(lora_A|lora_down)\.weight", name)
+        if not match:
+            continue
+        prefix, down = match.groups()
+        up = "lora_B" if down == "lora_A" else "lora_up"
+
+        def projection(key, width):
+            left = tensors.get(f"{prefix}{key}.{down}.weight", {}).get("shape", [])
+            right = tensors.get(f"{prefix}{key}.{up}.weight", {}).get("shape", [])
+            return (len(left) == 2 and left[1] == 6144 and type(left[0]) is int
+                    and left[0] > 0 and right == [width, left[0]])
+
+        if projection("gate", 6144) and projection("wk", 1536):
+            return True
+    return False
+
+
 def read_header(path, size):
     with path.open("rb", buffering=0) as stream:
         length = int.from_bytes(stream.read(8), "little")
@@ -175,8 +198,8 @@ def inspect_file(path, size, modified, inode):
         "modelspec.title", "modelspec.description", "title")) + " " + base
     arch = detect(tensors)
     if arch == "unknown":
-        # LoRA / ControlNet files often record only their base model.
-        hint = family(base)
+        # Merged LoRAs can omit the standard base model fields.
+        hint = family(base) or family(str(meta.get("merge_architecture", ""))[:512])
         arch = "sdxl" if hint in ("pony", "legacy") else hint or arch
         if any("lora_te2" in k for k in tensors):
             arch = "sdxl"
@@ -184,6 +207,8 @@ def inspect_file(path, size, modified, inode):
             if k.endswith(("attn2_to_k.lora_down.weight", "attn2.to_k.lora_A.weight")):
                 arch = {2048:"sdxl", 768:"sd15"}.get(v["shape"][-1], arch)
                 break
+        if arch == "unknown" and _krea2_lora(tensors):
+            arch = "krea2"
     variant = next((k for k in PROFILES[arch]["variants"] if re.search(r"(?:^|[^a-z])"+k+r"(?:[^a-z]|$)", info, re.I)), "")
     return arch, info, variant
 

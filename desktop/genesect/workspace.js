@@ -242,6 +242,7 @@ export function mountWorkspace(ui) {
       if (ready) {
         parent.remember('mode', studioModeIndex);
         syncLayout();
+        if (studioModeIndex === 4) ui.retouch.checkHistory();
         poll();
         refreshStage();
         cardDeck.reloadShelf();
@@ -299,6 +300,7 @@ export function mountWorkspace(ui) {
   }
   function mediaPending() {
     return (
+      ui.retouch.uploading() ||
       videoUI.uploading() ||
       sceneProcessing() ||
       [false, true].some((lab) => cnCards(null, lab).some((c) => c.processing()))
@@ -357,7 +359,7 @@ export function mountWorkspace(ui) {
     $('workspace').scrollTop = 0;
     $('plainParams').hidden = $('plainModeBox').hidden = index !== 1;
     $('labParams').hidden = $('labModeBox').hidden = index !== 2;
-    $('editorTitle').textContent = ['Промпты', 'Обычная генерация', 'Тест LoRA', 'Видео'][index];
+    $('editorTitle').textContent = ['Промпты', 'Обычная генерация', 'Тест LoRA', 'Видео', 'Редактор'][index];
     $('studioSave').hidden = index !== 0;
     $('settingsTitle').textContent = index === 3 ? 'Параметры видео' : 'Параметры генерации';
     syncShell();
@@ -374,6 +376,7 @@ export function mountWorkspace(ui) {
     }
   }
   function studioTask(snapshot) {
+    ui.retouch.task(snapshot);
     syncShell(snapshot);
     const m = snapshot.meta;
     const own = sameProject(m) && m.job?.tab === host.id;
@@ -398,7 +401,7 @@ export function mountWorkspace(ui) {
     return el;
   }
   for (const button of document.querySelectorAll(
-    '.plainViewBar [data-glyph],.shelfTools [data-glyph],.engineBody summary[data-glyph]'
+    '.plainViewBar [data-glyph],.shelfTools [data-glyph],.engineBody summary[data-glyph],#viewerBar [data-glyph]'
   ))
     button.prepend(host.icon(button.dataset.glyph));
   const projectsDialog = build(
@@ -479,6 +482,7 @@ export function mountWorkspace(ui) {
    <button id="copySeed" data-glyph="copy" title="Скопировать seed"></button>
   </div>
   <div id="previewActions">
+   <button id="frameEdit" type="button" data-glyph="edit" title="Открыть в редакторе"></button>
    <button id="frameUpscale" type="button" aria-haspopup="dialog" data-glyph="expand">Upscale</button>
    <button id="frameReference" type="button" aria-haspopup="dialog" aria-label="В референсы" title="В референсы"><svg aria-hidden="true"><use href="#icon-reference"/></svg><span>В референсы</span></button>
    <button id="frameGallery" type="button" aria-haspopup="dialog" aria-label="Посмотреть в галерее" title="Посмотреть в галерее" data-glyph="gallery"><span>Посмотреть в галерее</span></button>
@@ -564,6 +568,7 @@ export function mountWorkspace(ui) {
     }
   };
   $('emptyGallery').onclick = () => openGallery();
+  $('frameEdit').onclick = () => ui.retouch.fromPicture(frameList[frameIndex]);
   $('frameUpscale').onclick = () => openUpscale(frameList[frameIndex]);
   $('frameReference').onclick = () => {
     const frame = frameList[frameIndex];
@@ -897,6 +902,7 @@ export function mountWorkspace(ui) {
   $('stageNext').onclick = () =>
     frameIndex === frameList.length - 1 ? followGeneration() : selectFrame(frameIndex + 1, true);
   document.addEventListener('keydown', (e) => {
+    if (studioModeIndex === 4) return;
     if (e.key === 'Escape' && document.querySelector(':popover-open')) return;
     if (document.querySelector('dialog[open]') || e.target.matches('input,textarea,select,[contenteditable]'))
       return;
@@ -979,11 +985,32 @@ export function mountWorkspace(ui) {
     $('settings')
   );
   $('settings').prepend(settingsHead);
-  // Both separators belong to the outer grid and stay fixed when a column scrolls.
-  const panelMin = { left: 324, right: 288 },
+  // Separators stay fixed when a column scrolls.
+  const panelMin = { left: 324, right: 288, rt: 252 },
     panelGrips = {};
   let panelDrag = null;
+  const rtToggle = $('rtTogglePanel');
+  rtToggle.append(host.icon('panelR'));
+  function hideTools(hidden) {
+    $('rtPanel').hidden = hidden;
+    rtToggle.title = hidden ? 'Показать панель инструментов' : 'Скрыть панель инструментов';
+    rtToggle.setAttribute('aria-label', rtToggle.title);
+    rtToggle.setAttribute('aria-expanded', String(!hidden));
+  }
+  rtToggle.onclick = () => {
+    hideTools(!$('rtPanel').hidden);
+    parent.remember('rtPanelHidden', $('rtPanel').hidden);
+  };
   function sizePanels() {
+    const defaultWidth =
+      innerWidth <= 900 ? 252 : Math.round(Math.min(348, Math.max(264, innerWidth * 0.26)));
+    const desired =
+      panelDrag?.side === 'rt' ? panelDrag.value : (parent.readPref('rtPanelWidth') ?? defaultWidth);
+    const limit = Math.max(panelMin.rt, innerWidth - 400);
+    const width = Math.min(limit, Math.max(panelMin.rt, desired));
+    $('retouch').style.setProperty('--rt-width', width + 'px');
+    panelGrips.rt.setAttribute('aria-valuenow', width);
+    panelGrips.rt.setAttribute('aria-valuemax', limit);
     if (innerWidth <= 960) return;
     const widths = host.panelWidths;
     const compact = innerWidth <= 1100;
@@ -1008,14 +1035,17 @@ export function mountWorkspace(ui) {
       grip.setAttribute('aria-valuemax', max);
     }
   }
-  for (const [side, id, label] of [
-    ['left', 'workspace', 'редактора'],
-    ['right', 'settings', 'параметров'],
+  for (const [side, id, label, hiddenKey, restore] of [
+    ['left', 'workspace', 'редактора', 'noEditor', 'showEditor'],
+    ['right', 'settings', 'параметров', 'noSettings', 'showSettings'],
+    ['rt', 'rtPanel', 'инструментов', 'rtPanelHidden', 'rtTogglePanel'],
   ]) {
     const grip = (panelGrips[side] = document.createElement('div')),
       sign = side === 'left' ? 1 : -1;
-    const hiddenKey = side === 'left' ? 'noEditor' : 'noSettings';
-    const restore = side === 'left' ? 'showEditor' : 'showSettings';
+    const hide = (hidden) => {
+      if (side === 'rt') hideTools(hidden);
+      else document.body.classList.toggle(hiddenKey, hidden);
+    };
     grip.className = 'widthGrip';
     grip.id = side + 'Grip';
     grip.tabIndex = 0;
@@ -1025,7 +1055,7 @@ export function mountWorkspace(ui) {
     grip.setAttribute('aria-label', 'Ширина панели ' + label);
     grip.setAttribute('aria-valuemin', panelMin[side]);
     grip.title = 'Потяните к краю, чтобы скрыть панель. Двойной щелчок или Home — исходная ширина.';
-    document.querySelector('main').append(grip);
+    $(id).parentElement.append(grip);
     const current = () => Number(grip.getAttribute('aria-valuenow'));
     const save = (width) => {
       // When the window constrained both columns, keep the opposite edge where the user saw it.
@@ -1033,7 +1063,8 @@ export function mountWorkspace(ui) {
         const other = side === 'left' ? 'right' : 'left';
         host.saveWidth(other, +panelGrips[other].getAttribute('aria-valuenow'));
       }
-      host.saveWidth(side, width);
+      if (side === 'rt') parent.remember('rtPanelWidth', width);
+      else host.saveWidth(side, width);
       sizePanels();
     };
     grip.onpointerdown = (e) => {
@@ -1051,7 +1082,7 @@ export function mountWorkspace(ui) {
       const snapped = panelDrag.value < panelMin[side] - (panelDrag.snapped ? 8 : 24);
       if (snapped !== panelDrag.snapped) {
         panelDrag.snapped = snapped;
-        document.body.classList.toggle(hiddenKey, snapped);
+        hide(snapped);
       }
       if (snapped) return;
       sizePanels();
@@ -1066,7 +1097,7 @@ export function mountWorkspace(ui) {
           const done = e.type === 'pointerup';
           if (snapped) {
             if (done) parent.remember(hiddenKey, true);
-            else document.body.classList.remove(hiddenKey);
+            else hide(false);
           }
           document.body.classList.remove('sizingWidth');
           grip.classList.remove('moving');
@@ -1080,7 +1111,7 @@ export function mountWorkspace(ui) {
       e.stopPropagation();
       const delta = (e.key === 'ArrowRight' ? 1 : -1) * sign * (e.shiftKey ? 64 : 16);
       if (e.key !== 'Home' && delta < 0 && current() <= panelMin[side]) {
-        document.body.classList.add(hiddenKey);
+        hide(true);
         parent.remember(hiddenKey, true);
         $(restore).focus({ preventScroll: true });
         return;
@@ -1152,6 +1183,7 @@ export function mountWorkspace(ui) {
     }
   $('enqueue').onclick = () => {
     if (!host.active() || !ready || document.querySelector('dialog[open]')) return;
+    if (studioModeIndex === 4) return ui.retouch.run();
     if (studioModeIndex === 3) return videoUI.launch();
     $(['start', 'plainStart', 'labStart'][studioModeIndex]).click();
   };
@@ -1247,6 +1279,7 @@ export function mountWorkspace(ui) {
       controls: [false, true].map((lab) => cnCards(null, lab).map((card) => card.draft())),
       ...labUI.snapshot(),
       refs,
+      retouch: ui.retouch.snapshot(),
       video: videoUI.snapshot(),
       frame: restoreFrame || (!following ? frameKey(frameList[frameIndex]) : ''),
     };
@@ -1317,6 +1350,7 @@ export function mountWorkspace(ui) {
     restoreFrame = draft.frame || '';
     touched = draft.touched;
     await videoUI.restore(draft.video);
+    await ui.retouch.restore(draft.retouch);
     refresh();
     refreshInherited();
     refreshPlainCount();
@@ -1328,6 +1362,7 @@ export function mountWorkspace(ui) {
   }
   function syncLayout() {
     $('showHints').checked = parent.readPref('showHints', true);
+    hideTools(parent.readPref('rtPanelHidden', false));
     sizePanels();
     for (const [key, height] of host.blockHeights) {
       if (height === null) savedHeights.delete(key);

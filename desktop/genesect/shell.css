@@ -49,7 +49,6 @@ body{--header-height:44px;margin:0;display:grid;grid-template-columns:var(--rail
 .decisionActions button[type=button]:hover{border-color:var(--dim)}
 .decisionActions button[type=submit]{background:var(--accent);color:var(--nav)}
 .decisionActions button[type=submit]:hover{background:color-mix(in srgb,var(--accent) 87%,var(--text))}
-.decisionActions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #loraImportFiles{list-style:none;padding:0 12px;margin:0 24px 18px;max-height:min(190px,29dvh);overflow:auto;overscroll-behavior:contain;background:var(--nav);border:1px solid var(--line);border-radius:9px}
 #loraImportFiles li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;font-size:13px;overflow-wrap:anywhere}
 #loraImportFiles li+li{border-top:1px solid var(--line)}
@@ -70,7 +69,7 @@ body{--header-height:44px;margin:0;display:grid;grid-template-columns:var(--rail
 #loraImport progress{width:100%;height:7px;accent-color:var(--accent);margin-top:12px}
 #loraImportStatus:not(:empty){margin-top:8px;color:var(--text)}
 #loraImportStatus.problem{color:var(--accent)}
-#decisionInput:focus{border-color:var(--accent);outline:0}
+#decisionInput:focus{border-color:var(--accent);background:var(--tint);outline:0}
 @media(max-width:420px){
  .decisionBody{grid-template-columns:minmax(0,1fr);padding:18px;gap:6px}
  .decisionActions{padding:12px}
@@ -78,7 +77,11 @@ body{--header-height:44px;margin:0;display:grid;grid-template-columns:var(--rail
 button{color:var(--soft);background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;cursor:pointer;font:500 14px "Segoe UI",sans-serif;border:none;border-radius:8px;min-height:36px;padding:0 10px}
 button:hover{background:var(--hover);color:var(--text)}
 button:disabled{opacity:.55;cursor:default}
-button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+::selection{background:var(--accent);color:var(--bg)}
+@media (forced-colors:none){
+ :is(button,a,summary):focus-visible{outline:none;background-color:var(--accent)!important;color:var(--bg)!important}
+ :is(button,a):focus-visible svg{color:inherit!important}
+}
 svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header,#brand,#tabs,.tab,.line,#status{display:flex;align-items:center;gap:8px;min-width:0}
 header{--tab-height:36px;grid-column:1/-1;border-bottom:1px solid var(--line);padding-right:12px}
@@ -91,7 +94,7 @@ header{--tab-height:36px;grid-column:1/-1;border-bottom:1px solid var(--line);pa
 #projectPicker>svg:last-child{right:10px;color:var(--soft);width:16px}
 #projectSwitch{display:block;appearance:none;width:100%;height:38px;min-width:0;padding:0 34px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--bg);font:600 14px "Segoe UI",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #projectSwitch:hover{border-color:var(--dim)}
-#projectSwitch:focus-visible,#projectSwitch:open{outline:none;border-color:var(--accent)}
+#projectSwitch:focus,#projectSwitch:open{outline:none;border-color:var(--accent);background:var(--tint)}
 #projectPicker:has(select:open)>svg:last-child{transform:translateY(-50%) rotate(180deg)}
 #projectRow #projectEdit{width:34px;min-height:36px;padding:0;justify-content:center;flex:none}
 #projectEdit span{display:none}
@@ -126,7 +129,6 @@ header{--tab-height:36px;grid-column:1/-1;border-bottom:1px solid var(--line);pa
 .tab:not(.active):hover{background:var(--hover)}
 .tab button:first-child{flex:1;min-width:0;min-height:0;height:100%;padding:0 10px;gap:6px;font-size:13px;justify-content:start;background:transparent;border-radius:5px 0 0 0}
 .tab button:first-child svg{width:16px;height:16px}
-.tab button:first-child:focus-visible{outline-offset:-4px}
 .tab:not(.active) button:last-child:hover{background:var(--line)}
 .tab button:last-child{min-height:28px;padding:6px;color:var(--dim)}.tab button:last-child svg{width:14px;height:14px}
 .tab span,.job b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -173,6 +175,10 @@ nav>hr{margin-block:4px}
 #resourceMessage{color:var(--dim)}
 #resources:popover-open{position:fixed;inset:auto auto 8px 72px;margin:0;width:198px;padding:14px;background:var(--nav);color:var(--text);border:1px solid var(--line);border-radius:8px}
 .mini #resourcesToggle svg:last-child{display:none}
+@media(max-height:800px){
+ #navItems{gap:2px}
+ #navItems>button{min-height:clamp(32px,calc(10vh - 40px),38px)}
+}
 @media(max-height:870px){
  nav:has(#resourcesToggle[aria-expanded=true]) #navItems{
   gap:2px;
@@ -224,7 +230,6 @@ main{grid-column:2;grid-row:2;min-height:0;min-width:0;background:var(--bg)}
 #emptyTitle{margin:0;color:var(--soft);font-size:clamp(18px,1.4vw,22px);font-weight:500;line-height:1.35;text-wrap:balance}
 #emptyAdd{color:var(--accent);background:var(--tint);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);padding:0 16px;min-height:40px;font-weight:600}
 #emptyAdd:hover{border-color:var(--accent)}
-#emptyAdd:focus-visible{outline-offset:3px}
 body[data-overlay]{--header-height:60px}
 body[data-overlay] main{grid-row:1/-1}
 body[data-overlay] header{grid-area:1/1;padding:0;overflow:hidden}

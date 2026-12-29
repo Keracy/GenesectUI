@@ -28,6 +28,7 @@ import genesect_gallery as gallery
 from genesect_cards import LORA_MAX_WEIGHT, lora_fields
 import genesect_openai
 import genesect_adaptive
+import genesect_retouch as retouch
 import genesect_diagnostics as diagnostics
 import genesect_storage as storage
 from genesect_storage import atomic_write, save_json
@@ -233,8 +234,25 @@ def tag_image(raw):
     return json.loads(proc.stdout)
 
 
-def prepare_control(method, raw):
+def store_preview(png):
     global CONTROL_PREVIEWS
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("Не удалось получить PNG.")
+    key = hashlib.sha256(png).hexdigest()
+    with CONTROL_FILES:
+        saved, spare = control_dirs()
+        name = key+".png"
+        if not (saved/name).exists():
+            if (spare/name).is_file() and not (spare/name).is_symlink():
+                (spare/name).touch()
+            else:
+                if CONTROL_PREVIEWS is None:
+                    CONTROL_PREVIEWS = tempfile.TemporaryDirectory(prefix="pr-control-")
+                atomic_write(Path(CONTROL_PREVIEWS.name)/name, png)
+    return key
+
+
+def prepare_control(method, raw):
     if method == "pose-render" and len(raw)>160000:
         raise ValueError("Слишком много данных позы.")
     if method not in ("openpose","depth","ready","pose-points","pose-render","sdpose","sdpose-points"):
@@ -253,25 +271,10 @@ def prepare_control(method, raw):
             error = proc.stderr.decode("utf8","replace").strip().splitlines()
             raise ValueError("ControlNet · "+(error[-1][:300] if error else "Не удалось обработать файл."))
         split = 4+int.from_bytes(proc.stdout[:4],"big")
-        if CONTROL_PREVIEWS is None:
-            CONTROL_PREVIEWS = tempfile.TemporaryDirectory(prefix="pr-control-")
-        def store(png):
-            if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise ValueError("Не удалось получить карту ControlNet.")
-            key = hashlib.sha256(png).hexdigest()
-            with CONTROL_FILES:
-                saved, spare = control_dirs()
-                name = key+".png"
-                if not (saved/name).exists():
-                    if (spare/name).is_file() and not (spare/name).is_symlink():
-                        (spare/name).touch()
-                    else:
-                        atomic_write(Path(CONTROL_PREVIEWS.name)/name,png)
-            return key
-        source = store(proc.stdout[4:split])
+        source = store_preview(proc.stdout[4:split])
         if method in ("pose-points","sdpose-points"):
             return dict(source=source,pose=json.loads(proc.stdout[split:]))
-        return dict(source=source,map=source if method=="pose-render" else store(proc.stdout[split:]))
+        return dict(source=source,map=source if method=="pose-render" else store_preview(proc.stdout[split:]))
 
 
 def persist_controls(entries):
@@ -1518,6 +1521,9 @@ def task_status(d: dict | None = None) -> TaskSnapshot:
                 eta = data.get("eta_seconds")
                 step = dict(phase=str(data.get("phase") or ""), done=count, total=total,
                             eta=max(1,round(eta)) if isinstance(eta, (int, float)) and 0 < eta < 86400 else None)
+                if data.get("region_count"):
+                    step.update(region=data["region_index"] + 1, regions=data["region_count"],
+                                repairing=data.get("repairing", False))
         except Exception:
             pass
     with LOCK:
@@ -1527,6 +1533,7 @@ def task_status(d: dict | None = None) -> TaskSnapshot:
             snapshot["tab_result"] = previous.get("result")
             snapshot["tab_revision"] = previous.get("revision", 0)
             snapshot["tab_clip"] = previous.get("clip")
+            snapshot["tab_edit"] = previous.get("last_edit")
         if step and request is JOBS.live_request:
             if d and owns_live_frame(d):
                 if data.get("preview"):
@@ -1644,7 +1651,28 @@ def render_frame(target: Path, i: int, item: FramePlan, opts: GenerationOptions,
             pending.decode_mode = progress.get("decode_info", "standard")
             return pending
         original = saved = None
-        if "upscale" in opts:
+        finish_edit = None
+        if edit := opts.get("retouch"):
+            if edit["tool"] == "outpaint":
+                def sample_region(size, pixels, mask, strength):
+                    comfy.check_cancel(progress)
+                    # Adjacent tiles need independent noise to avoid repeating the same motif.
+                    seed = (payload["seed"] + progress["region_index"]) % (1 << 32)
+                    region = dict(payload, size="%dx%d" % size, _edit_mask=mask,
+                                  seed=seed, retouch=dict(edit, strength=strength))
+                    raw, _ = comfy.render(region, progress, original=pixels)
+                    comfy.check_cancel(progress)
+                    return raw
+
+                raw = retouch.outpaint(edit, control_file, sample_region, progress=progress)
+                comfy.check_cancel(progress)
+                return RenderedFrame(item, raw, None, progress.get("finished_steps", {}),
+                                     progress.get("decode_info", "standard"))
+            size = tuple(map(int, opts["size"].split("x")))
+            original, mask, finish_edit = retouch.prepare(edit, size, control_file)
+            if mask:
+                payload["_edit_mask"] = mask
+        elif "upscale" in opts:
             if frozen is not None:
                 original, saved = frozen
             elif item.get("first_pass"):
@@ -1669,6 +1697,9 @@ def render_frame(target: Path, i: int, item: FramePlan, opts: GenerationOptions,
         comfy.check_cancel(progress)
         if "upscale" in opts or "hires" in opts:
             verify_upscale(raw,opts["size"])
+        if finish_edit:
+            raw = finish_edit(raw)
+            latent = None
         return RenderedFrame(item, raw, latent, progress.get("finished_steps", {}), progress.get("decode_info", "standard"))
     finally:
         with LOCK:
@@ -2320,7 +2351,9 @@ def recorded_settings(queue, frame):
 
     params = fields(opts, ("checkpoint", "architecture", "variant", "text_encoder", "vae", "shift", "prompt_profile", "model", "sampler", "scheduler", "size", "steps", "guidance"))
     params.update(fields(frame, ("seed", "size", "guidance", "environment", "control_set")))
-    if queue.get("lab"):
+    if opts.get("retouch"):
+        params["mode"] = "Редактор · " + opts["retouch"]["tool"]
+    elif queue.get("lab"):
         params["mode"] = "Тест LoRA"
     elif queue.get("upscale_source") or queue.get("source_series"):
         params["mode"] = "Upscale"
@@ -2572,6 +2605,7 @@ def persist_session_controls(tabs):
         for tab in tabs:
             draft = tab["draft"]
             controls = [c for group in draft.get("controls", []) for c in group]
+            controls.extend(draft.get("retouch", {}).get("entries", []))
             for key in ("mossEdit", "mossFace", "kreaFace"):
                 controls.extend(draft.get(key, {}).get("images", []))
             controls.extend(c for scene in draft.get("form", {}).get("scenes", []) for c in scene.get("controls", []))
@@ -2614,6 +2648,29 @@ def studio_frames(data):
     return dict(frames=frames, revision=revision, lab=lab, error=result.get("save_error"))
 
 
+def missing_editor_frames(frames):
+    """Check editor references in place, without decoding images or loading the gallery."""
+    if not isinstance(frames, list) or not all(isinstance(frame, dict) for frame in frames):
+        raise ValueError("Некорректная история редактора.")
+    missing = []
+    for index, frame in enumerate(frames):
+        try:
+            if "source" in frame:
+                with CONTROL_FILES:
+                    control_file(frame["source"])
+            else:
+                gallery_file(frame.get("series"), frame.get("file"))
+        except (json.JSONDecodeError, UnicodeError):
+            # A temporarily unreadable project marker is not a missing image.
+            continue
+        except (ValueError, FileNotFoundError):
+            missing.append(index)
+        except OSError:
+            # Keep the draft if storage is temporarily unavailable.
+            continue
+    return dict(missing=missing)
+
+
 def source_reference(queue):
     return queue.get("upscale_source") or queue.get("lab_source")
 
@@ -2653,6 +2710,53 @@ def upscale_queue(d: dict) -> ImagePlan:
                 upscale_source=frame_ref(path))
 
 
+def editor_recipe(queue, row):
+    """The editor starts from the rendered pass, including the actual random draw."""
+    adapters = recorded_loras(row) or []
+    prompt = row["prompt"]
+    # Preserve trigger fields only when we can also recover the text without them.
+    manual = queue.get("manual_prompt")
+    triggers = queue.get("manual_triggers", {})
+    if isinstance(manual, str) and isinstance(triggers, dict):
+        words = [triggers.get(item["id"], "") for item in adapters]
+        if all(isinstance(word, str) for word in words) and join_tags(manual, join_tags(*words)) == prompt:
+            prompt = manual
+            for item, word in zip(adapters, words):
+                if word:
+                    item["trigger"] = word
+    opts = queue["options"]
+    edit = opts.get("retouch", {})
+    result = dict(prompt=prompt, negative=row.get("negative_prompt", ""), loras=adapters)
+    # Older queues stored the model's full path. Only return its filename.
+    checkpoint = opts.get("checkpoint")
+    if not checkpoint and isinstance(opts.get("model"), str):
+        filename = opts["model"].replace("\\", "/").rsplit("/", 1)[-1]
+        if filename.lower().endswith((".safetensors", ".ckpt")):
+            checkpoint = filename
+    if isinstance(checkpoint, str) and checkpoint and len(checkpoint) <= 512:
+        try:
+            result["engine"] = comfy.settings(dict(opts, checkpoint=checkpoint,
+                                                   sampler=row.get("sampler") or opts.get("sampler")))
+        except (ValueError, TypeError):
+            result["engine"] = dict(checkpoint=checkpoint)
+    if edit.get("tool") == "inpaint" and "source_prompt" in edit:
+        result.update(prompt=edit["source_prompt"], inpaint_prompt=prompt)
+    return result
+
+
+def uploaded_recipe(filename, body):
+    # A renamed or edited file must never inherit an unrelated frame's adapters.
+    match = FLAT_IMAGE.fullmatch(filename)
+    if match:
+        try:
+            path = gallery_file(match[1], match[2])
+            if path.stat().st_size == len(body) and path.read_bytes() == body:
+                return frame_recipe(dict(series=match[1], file=match[2], for_editor=True))
+        except (ValueError, OSError, KeyError):
+            pass
+    return None
+
+
 def frame_recipe(d):
     """Read only parameters used for this image. Never return credentials or whole project files."""
     path = gallery_file(d["series"], d["file"], d.get("trash") is True)
@@ -2676,6 +2780,8 @@ def frame_recipe(d):
         if not text.strip():
             raise ValueError("Промпт этого кадра не сохранился.")
         return dict(result, prompt=text, negative=neg, warning="Сохранились только текст и seed. Проверьте остальные настройки.")
+    if d.get("for_editor") is True:
+        return editor_recipe(queue, row)
     opts = queue["options"]
     if opts.get("backend")=="comfy":
         result.update(comfy.settings(opts))
@@ -2829,6 +2935,36 @@ def krea_face_settings(face, architecture):
         result["ref_boost"] = boost
     comfy.krea_face_adapter(architecture, adapter)
     return result
+
+
+def retouch_queue(d: dict) -> ImagePlan:
+    with CONTROL_FILES:
+        edit, (w, h) = retouch.plan(d["retouch"], control_file)
+    upscale = edit["tool"] == "upscale"
+    # Never inherit the hidden manual form's adapters or second pass.
+    values = dict(d, w=w, h=h, count=1, mode="hires" if upscale else "base")
+    for field in ("controls", "moss_face", "moss_edit", "krea_face"):
+        values.pop(field, None)
+    if edit["tool"] == "inpaint":
+        local = d.get("inpaint_prompt", "")
+        source = d.get("prompt", "")
+        if any(not isinstance(text, str) or len(text) > 16000 for text in (source, local)):
+            raise ValueError("Проверьте промпты Inpaint. Максимум 16 000 знаков в каждом.")
+        if local.strip():
+            edit["source_prompt"] = source
+            values["prompt"] = local
+    if upscale and float(values["denoise"]) == 0:
+        values.pop("loras", None)
+    if upscale and not str(values.get("prompt", "")).strip():
+        values["prompt"] = "high detail"
+    queue = manual_queue(values)
+    if queue["images"][0]["prompt"] != values["prompt"]:
+        queue["manual_prompt"] = values["prompt"]
+        queue["manual_triggers"] = {item["id"]: item["trigger"] for item in values["loras"] if item.get("trigger")}
+    # The editor handles nonstandard aspect ratios and aligns its own sampler input.
+    queue["options"]["size"] = f"{w}x{h}"
+    queue["options"]["retouch"] = edit
+    return queue
 
 
 def manual_queue(d: dict) -> ImagePlan:
@@ -3016,7 +3152,9 @@ def finish_task() -> str | None:
         key = (info["tab"], info["project_id"])
         previous = RESULTS.pop(key, {})
         RESULTS[key] = {k:JOBS.task[k] for k in ("kind","result","series","frames","size","seed","done","total","hires_only","clip") if k in JOBS.task}
-        for field in ("result","clip","history","revision","save_error","_pending_restore"):
+        if JOBS.task.get("editing") and JOBS.task.get("result"):
+            RESULTS[key]["last_edit"] = dict(id=info["id"], picture=JOBS.task["result"])
+        for field in ("result","clip","last_edit","history","revision","save_error","_pending_restore"):
             if field not in RESULTS[key] and field in previous:
                 RESULTS[key][field] = previous[field]
         save_tab_results(*key, RESULTS[key], finished=True)
@@ -3063,6 +3201,8 @@ def prepare_job(action: str, d: dict, *, project: str | None = None) -> Job:
     label = str(d.get("tab_name") or project or "Без проекта")[:100]
     info = JobInfo(id=secrets.token_hex(8), name=label, tab=str(d.get("tab_id", ""))[:48],
                    kind=kind, project_id=pid, total=1)
+    if "retouch" in d and kind != "manual":
+        raise ValueError("Откройте редактор для обработки изображения.")
     if kind == "video":
         video = prepare_video(d)
         return VideoJob(info=info, project=project, video=video, bytes=len(video[1] or b""))
@@ -3094,6 +3234,8 @@ def prepare_job(action: str, d: dict, *, project: str | None = None) -> Job:
         data = dict(**config, options=opts, images=rows)
     elif kind == "upscale":
         data = upscale_queue(d)
+    elif "retouch" in d:
+        data = retouch_queue(d)
     else:
         data = comparison_queue(d) if kind == "lab" else manual_queue(d)
     opts = data["options"]
@@ -3140,6 +3282,8 @@ def launch_job(job: Job) -> None:
             gallery_file(ref["series"], ref["file"])
         persist_controls(queue["options"].get("controls", []))
         persist_controls(comfy.reference_images(queue["options"]))
+        if edit := queue["options"].get("retouch"):
+            persist_controls([edit])
         persist_controls(c for scene in queue.get("scenes", []) for c in scene.get("controls", []))
         target = new_series(pid, project)
         atomic_write(series_file(target, "queue.json"), job["raw"])
@@ -3154,6 +3298,8 @@ def launch_job(job: Job) -> None:
         JOBS.task.update(job=info, series=target.name, project=project, project_id=pid, total=len(queue["images"]), done=0,
                     seed=queue["images"][0]["seed"], size=queue["options"]["size"],
                     spec=queue["options"].get("upscale") or queue["options"].get("hires"))
+        if queue["options"].get("retouch"):
+            JOBS.task["editing"] = True
         if kind == "lab":
             JOBS.task["frames"] = []
         if ref:
@@ -3649,6 +3795,8 @@ def command(action, d):
             return studio_session(action, d)
     if action == "/studio/frames":
         return studio_frames(d)
+    if action == "/studio/missing":
+        return missing_editor_frames(d.get("frames"))
     if action == "/studio/release":
         with SUBMISSIONS:
             return release_preview(d.get("tab_id"))
@@ -3710,7 +3858,7 @@ def command(action, d):
 
 
 EDITOR_MODULES = ("api", "dom", "hints", "layout", "sizes", "scenes", "gallery", "controls", "references",
-                  "reference-library", "pose", "lab", "video")
+                  "reference-library", "pose", "lab", "video", "retouch", "mask-preview")
 EDITOR_FEATURES = ("editor.js", "workspace.js", "cards.js", "animadex.js", "tagger.js", "assistant.js",
                    "prompt-tags.js", "model-catalog.js", "mobile-share.js")
 EDITOR_SCRIPTS = tuple("editor/" + name + ".js" for name in EDITOR_MODULES)
@@ -3898,6 +4046,10 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     atomic_write(video_inputs() / key, body)
                 data = {"key": key}
+            elif self.path == "/control/process/retouch":
+                data = dict(source=store_preview(retouch.normalize(body)))
+                if recipe := uploaded_recipe(self.headers.get("X-Genesect-File", ""), body):
+                    data["recipe"] = recipe
             elif upload:
                 data = prepare_control(self.path.split("/")[-1], body)
             else:

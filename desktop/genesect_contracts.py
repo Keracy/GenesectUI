@@ -57,6 +57,7 @@ class GenerationOptions(TypedDict):
     krea_face: NotRequired[KreaFace]
     hires: NotRequired[dict]
     upscale: NotRequired[dict]
+    retouch: NotRequired[dict]
     quality_prompt: NotRequired[str]
 
 
@@ -134,6 +135,7 @@ class TabResult(TypedDict, total=False):
     total: int
     hires_only: bool
     clip: str
+    last_edit: dict
     history: dict[tuple[str, str], bool]
     revision: int
     save_error: str
@@ -147,3 +149,4 @@ class TaskSnapshot(TypedDict):
     tab_result: NotRequired[FrameRef | None]
     tab_revision: NotRequired[int]
     tab_clip: NotRequired[str | None]
+    tab_edit: NotRequired[dict | None]

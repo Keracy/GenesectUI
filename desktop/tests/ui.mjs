@@ -1,3 +1,4 @@
+import { testRetouch } from './retouch.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { checkScripts } from './check-js.mjs';
@@ -438,13 +439,24 @@ try {
   await editor.locator('#plainBuilder').click();
   await page.locator('nav [data-action="galleryOpen"]').click();
   await editor.locator('#galleryGrid .thumb').first().click();
+  const moreActions = editor.locator('#frameMore');
+  const frameMenu = editor.locator('#frameMenu');
+  await moreActions.press('ArrowDown');
+  await frameMenu.locator('[data-action="upscale"]:focus').waitFor();
+  await page.keyboard.press('ArrowDown');
+  await frameMenu.locator('[data-action="reference"]:focus').waitFor();
+  await page.keyboard.press('Escape');
+  await editor.locator('#frameMore[aria-expanded="false"]:focus').waitFor();
+  assert.ok(await editor.locator('#detail').isVisible());
   // Capture a generated picture without leaving the gallery or changing the active draft.
   const referenceDialog = editor.locator('#referenceDialog');
   const saveReference = async () => {
     await editor.locator('#referenceSave').click();
     await referenceDialog.waitFor({ state: 'hidden' });
   };
-  await editor.locator('#frameActions [data-action="reference"]').click();
+  await moreActions.click();
+  await frameMenu.locator('[data-action="reference"]').click();
+  assert.ok(await frameMenu.isHidden());
   await referenceDialog.locator('img[src]').evaluate((img) => img.decode());
   assert.match(await editor.locator('#referencePrompt').inputValue(), /purple flower/);
   const gardenPrompt = await editor.locator('#referencePrompt').inputValue();
@@ -459,12 +471,47 @@ try {
   assert.equal(await editor.locator('#plainScene').inputValue(), 'purple flower');
   assert.ok((await page.request.get(url + '/fixture-gallery')).ok());
   const galleryPage = page.waitForResponse(url + '/gallery').then((r) => r.json());
+  // Pressing a navigation key after clicking the picture enables :focus-visible.
+  const pictureFocus = (target, image) =>
+    target.evaluate((node, selector) => {
+      const style = getComputedStyle(node);
+      return {
+        keyboard: node.matches(':focus-visible'),
+        background: style.backgroundColor,
+        outline: style.outlineStyle,
+        shadow: style.boxShadow,
+        opacity: getComputedStyle(node.querySelector(selector)).opacity,
+        selection: style.userSelect,
+      };
+    }, image);
   await page.locator('nav [data-action="galleryOpen"]').click();
   const tiles = editor.locator('#galleryGrid .thumb');
   await tiles.nth(1).waitFor();
   await tiles.first().click();
   await editor.locator('#frameBack').click();
   await editor.locator('#framePosition').filter({ hasText: '101 / 101' }).waitFor();
+  await page.keyboard.press('f');
+  await editor.locator('#frameFavorite[aria-pressed="true"]').waitFor();
+  const surface = editor.locator('#frameSurface');
+  await surface.press('ArrowRight');
+  await editor.locator('#framePosition').filter({ hasText: '1 / 101' }).waitFor();
+  const galleryFocus = await pictureFocus(surface, '#fullFrame');
+  assert.equal(await editor.locator('#frameFavorite').getAttribute('aria-pressed'), 'false');
+  await editor.locator('#frameNext').dblclick();
+  await editor
+    .locator('#framePosition')
+    .filter({ hasText: /^3 \/ 101$/ })
+    .waitFor();
+  await editor.locator('#frameBack').dblclick();
+  await editor
+    .locator('#framePosition')
+    .filter({ hasText: /^1 \/ 101$/ })
+    .waitFor();
+  assert.ok(await surface.evaluate(() => getSelection().isCollapsed));
+  await page.keyboard.press('ArrowLeft');
+  await editor.locator('#frameFavorite[aria-pressed="true"]').waitFor();
+  await editor.locator('#frameFavorite').click();
+  await editor.locator('#frameFavorite[aria-pressed="false"]:focus').waitFor();
   await editor.locator('#closeImage').click();
   const lastTile = editor.locator('#galleryGrid [data-index="100"]');
   await lastTile.locator('.thumb').waitFor();
@@ -475,20 +522,18 @@ try {
   await editor.locator('#galleryModes [data-mode="favorites"][aria-pressed="true"]').waitFor();
   assert.equal(await tiles.count(), 1);
   await tiles.first().click();
-  await editor.locator('#frameActions [data-action="trash"]').click();
+  await moreActions.click();
+  await frameMenu.locator('[data-action="trash"]').click();
   await editor.locator('#undoTrash').click();
   await tiles.first().waitFor();
   // Use the fixture images as a long tab history when the gallery closes.
   const history = (await galleryPage).items.slice(0, 40);
-  await page.route(
-    url + '/studio/frames',
-    async (route) => {
-      const response = await route.fetch();
-      const data = await response.json();
-      await route.fulfill({ json: { ...data, frames: history } });
-    },
-    { times: 1 }
-  );
+  // Both the undo refresh and the gallery close can request the frame list.
+  await page.route(url + '/studio/frames', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ json: { ...data, frames: history } });
+  });
   await editor.locator('#closeGallery').click();
   const strip = editor.locator('#studioStrip');
   const firstFrame = strip.getByAltText('Кадр 1', { exact: true });
@@ -496,6 +541,46 @@ try {
   const title = editor.locator('#stageTitle');
   const zoom = editor.locator('#fitImage');
   await lastFrame.waitFor();
+  const canvasArea = editor.locator('#canvasArea');
+  await canvasArea.press('ArrowLeft');
+  await title.filter({ hasText: 'Кадр 39 из 40' }).waitFor();
+  const previewFocus = await pictureFocus(canvasArea, '#studioImage');
+  await canvasArea.press('ArrowRight');
+  await title.filter({ hasText: 'Кадр 40 из 40' }).waitFor();
+  const clearFocus = {
+    keyboard: true,
+    background: 'rgba(0, 0, 0, 0)',
+    outline: 'none',
+    shadow: 'none',
+    opacity: '1',
+    selection: 'none',
+  };
+  assert.deepEqual({ galleryFocus, previewFocus }, { galleryFocus: clearFocus, previewFocus: clearFocus });
+  await editor.locator('#stageBack').dblclick();
+  await title.filter({ hasText: 'Кадр 38 из 40' }).waitFor();
+  await editor.locator('#stageNext').dblclick();
+  await title.filter({ hasText: 'Кадр 40 из 40' }).waitFor();
+  assert.ok(await canvasArea.evaluate(() => getSelection().isCollapsed));
+  // A direct preview opens two dialogs. Exiting the viewer should return to the same preview.
+  const previewGallery = editor.locator('#frameGallery');
+  const previewSrc = await editor.locator('#studioImage').getAttribute('src');
+  await previewGallery.click();
+  await editor.locator('#detail[open]').waitFor();
+  assert.equal(await editor.locator('#fullFrame').getAttribute('src'), previewSrc);
+  await editor.locator('#frameNext').click();
+  await page.keyboard.press('Escape');
+  await editor.locator('#frameGallery:focus').waitFor();
+  assert.equal(await editor.locator('#studioImage').getAttribute('src'), previewSrc);
+  await previewGallery.click();
+  await editor.getByRole('button', { name: 'Закрыть галерею' }).click();
+  await editor.locator('#frameGallery:focus').waitFor();
+  // Choosing the grid explicitly restores normal gallery navigation.
+  await previewGallery.click();
+  await editor.locator('#closeImage').click();
+  await editor.locator('#galleryGrid .thumb[aria-current="true"]').click();
+  await editor.locator('#detail[open]').waitFor();
+  await page.keyboard.press('Escape');
+  await editor.locator('#closeGallery').click();
   await editor.locator('#studioImage').hover();
   await page.mouse.wheel(0, -120);
   await zoom.filter({ hasText: '125%' }).waitFor();
@@ -517,6 +602,7 @@ try {
   assert.equal(await title.textContent(), 'Кадр 1 из 40');
   await lastFrame.click();
   assert.equal(await title.textContent(), 'Кадр 40 из 40');
+  await page.unroute(url + '/studio/frames');
   await mode(2);
   await mode(3);
   await mode(0);
@@ -1194,6 +1280,7 @@ try {
   assert.ok(await editor.locator('#tagDrop').isEnabled());
   assert.ok(await clearImage.isHidden());
   assert.equal(await editor.locator('#tagGroups .tagChip').count(), 0);
+  await testRetouch(page, editor, mode);
   assert.deepEqual(errors, []);
   console.log('Edge UI OK');
 } finally {

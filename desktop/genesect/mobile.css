@@ -9,7 +9,11 @@ button,a,.row{display:flex;align-items:center}
 button,a{justify-content:center;min-width:44px}
 button:active,a:active{background:#ffffff14}
 button:disabled{opacity:.3}
-button:focus-visible,a:focus-visible,input:focus,select:focus{outline:2px solid var(--accent)}
+::selection{background:var(--accent);color:var(--bg)}
+@media (forced-colors:none){
+ :is(button,a):focus-visible{outline:none;background:var(--accent);color:var(--bg)}
+ :is(#pin,#project):focus{outline:none;border-color:var(--accent);background:color-mix(in srgb,var(--surface) 88%,var(--accent))}
+}
 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .icons{position:absolute;width:0;height:0}
 h1{font-size:22px;letter-spacing:-.6px}

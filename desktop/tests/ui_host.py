@@ -85,6 +85,12 @@ def render(payload, progress, **kwargs):
     progress.update(pass_id="fixture-pass", step=3, total_steps=20)
     for ref in comfy.reference_images(payload):
         assert payload["_references"][ref["source"]].startswith(b"\x89PNG")
+    if edit := payload.get("retouch"):
+        assert kwargs["original"].startswith(b"\x89PNG")
+        if edit["tool"] in ("outpaint", "inpaint"):
+            assert payload["_edit_mask"].startswith(b"\x89PNG")
+        size = comfy.registry.output_size(payload["architecture"], *map(int, payload["size"].split("x")), payload.get("hires"))
+        return api.retouch.png(api.Image.new("RGB", size, "purple")), None
     if not finish_render.wait(15):
         raise TimeoutError("Test did not release the renderer")
     if progress.get("finishing") == "fixture-pass":

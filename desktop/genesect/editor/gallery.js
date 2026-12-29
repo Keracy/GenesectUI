@@ -301,11 +301,20 @@ export function mountGallery(ui) {
     };
     img.src = '/thumb' + original;
   }
-  function pictureButton(icon, label, action, picture, compact) {
+  function runPictureAction(picture, button) {
+    const { action } = button.dataset;
+    if (action === 'retouch') return ui.editPicture(picture);
+    if (action === 'reference') return ui.saveReference(picture);
+    if (action === 'video') return ui.videoUI.fromPicture(picture);
+    if (action === 'upscale') return openUpscale(picture, 'detail');
+    if (['repeat', 'lab'].includes(action)) return loadRecipe(picture, action === 'lab');
+    return changePicture(picture, action, button);
+  }
+  function tileButton(icon, label, action, picture) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.title = label;
-    btn.setAttribute('aria-label', compact ? label + ' · кадр ' + picture.number : label);
+    btn.setAttribute('aria-label', label + ' · кадр ' + picture.number);
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     const use = document.createElementNS(svg.namespaceURI, 'use');
     use.setAttribute('href', '#icon-' + icon);
@@ -313,63 +322,89 @@ export function mountGallery(ui) {
     svg.append(use);
     btn.append(svg);
     btn.dataset.action = action;
-    if (!compact) {
-      const caption = document.createElement('span');
-      caption.textContent = action === 'favorite' && picture.favorite ? 'В избранном' : label;
-      btn.append(caption);
-      if (action === 'favorite' || action === 'trash') {
-        const key = action === 'favorite' ? 'F' : 'Delete';
-        btn.setAttribute('aria-keyshortcuts', key);
-        btn.title = label + ' (' + key + ')';
-      }
-    }
     if (action === 'favorite') {
       btn.className = 'starred';
       btn.setAttribute('aria-pressed', String(picture.favorite));
-    } else if (action === 'trash' || action === 'erase') btn.className = 'danger';
-    btn.onclick = () => {
-      if (action === 'reference') return ui.saveReference(picture);
-      if (action === 'video') return ui.videoUI.fromPicture(picture);
-      if (['repeat', 'lab'].includes(action)) return loadRecipe(picture, action === 'lab');
-      return changePicture(picture, action, btn);
-    };
+    } else if (action === 'trash') btn.className = 'danger';
+    btn.onclick = () => runPictureAction(picture, btn);
     return btn;
   }
-  function pictureActions(picture, compact) {
-    const repeat = pictureButton('repeat', 'Повторить', 'repeat', picture, compact);
+  function tileActions(picture) {
+    const repeat = tileButton('repeat', 'Повторить', 'repeat', picture);
     repeat.title = 'Повторить с изменениями в обычной генерации';
-    const lab = pictureButton('lab', 'В тест LoRA', 'lab', picture, compact);
-    if (picture.trash) {
-      const buttons = [repeat, lab, pictureButton('restore', 'Восстановить', 'restore', picture, compact)];
-      if (!compact) buttons.push(pictureButton('trash', 'Удалить навсегда', 'erase', picture, false));
-      return buttons;
-    }
-    const buttons = [
+    const lab = tileButton('lab', 'В тест LoRA', 'lab', picture);
+    if (picture.trash) return [repeat, lab, tileButton('restore', 'Восстановить', 'restore', picture)];
+    return [
       repeat,
       lab,
-      pictureButton(
-        'star',
-        picture.favorite ? 'Убрать из избранного' : 'В избранное',
-        'favorite',
-        picture,
-        compact
-      ),
-      pictureButton('trash', 'В корзину', 'trash', picture, compact),
+      tileButton('star', picture.favorite ? 'Убрать из избранного' : 'В избранное', 'favorite', picture),
+      tileButton('trash', 'В корзину', 'trash', picture),
     ];
-    if (!compact) {
-      const upscale = document.createElement('button'),
-        label = document.createElement('span');
-      upscale.type = 'button';
-      upscale.title = label.textContent = 'Upscale';
-      upscale.setAttribute('aria-haspopup', 'dialog');
-      upscale.append(ui.host.icon('expand'), label);
-      upscale.onclick = () => openUpscale(picture, 'detail');
-      buttons.splice(2, 0, pictureButton('film', 'В видео', 'video', picture, false), upscale);
-      const reference = pictureButton('reference', 'В референсы', 'reference', picture, false);
-      reference.setAttribute('aria-haspopup', 'dialog');
-      buttons.splice(4, 0, reference);
+  }
+
+  const frameButtons = Object.fromEntries(
+    [...$('viewerBar').querySelectorAll('[data-action]')].map((button) => [button.dataset.action, button])
+  );
+  const more = $('frameMore');
+  const menu = $('frameMenu');
+  for (const button of Object.values(frameButtons)) {
+    button.onclick = () => {
+      if (button.hidden || !pictures[currentIndex]) return;
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      return runPictureAction(pictures[currentIndex], button);
+    };
+  }
+  function updateFrameActions(picture) {
+    for (const action of ['favorite', 'retouch', 'upscale', 'reference', 'video', 'trash'])
+      frameButtons[action].hidden = !!picture.trash;
+    frameButtons.restore.hidden = frameButtons.erase.hidden = !picture.trash;
+    $('frameEditKeys').hidden = !!picture.trash;
+    frameButtons.favorite.setAttribute('aria-pressed', String(!!picture.favorite));
+    frameButtons.favorite.title = picture.favorite ? 'Убрать из избранного (F)' : 'В избранное (F)';
+  }
+  const menuItems = menu.querySelector('[focusgroup]');
+  const availableItems = () => [...menuItems.querySelectorAll('button:not([hidden]):enabled')];
+  if (!('commandForElement' in more)) more.setAttribute('popovertarget', menu.id);
+  function positionMenu() {
+    if (CSS.supports('position-area', 'bottom span-left') || !menu.matches(':popover-open')) return;
+    const rect = more.getBoundingClientRect();
+    menu.style.top = rect.bottom + 'px';
+    menu.style.left = Math.max(8, rect.right - menu.offsetWidth) + 'px';
+  }
+  let enterMenu = false;
+  more.onclick = (event) => {
+    enterMenu = event.detail === 0;
+  };
+  more.onkeydown = (event) => {
+    if (event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    if (menu.matches(':popover-open')) availableItems()[0]?.focus();
+    else more.click();
+  };
+  menu.ontoggle = () => {
+    const open = menu.matches(':popover-open');
+    more.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    positionMenu();
+    if (enterMenu) availableItems()[0]?.focus();
+  };
+  menuItems.onpointermove = (event) => {
+    if (event.pointerType === 'mouse') event.target.closest('button')?.focus({ preventScroll: true });
+  };
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    menuItems.setAttribute('role', 'menu');
+    for (const button of menuItems.querySelectorAll('button')) {
+      button.setAttribute('role', 'menuitem');
+      button.tabIndex = -1;
     }
-    return buttons;
+    menuItems.onkeydown = (event) => {
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const items = availableItems();
+      const step = event.key === 'ArrowUp' ? -1 : 1;
+      const next = (items.indexOf(event.target) + step + items.length) % items.length;
+      items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : next].focus();
+    };
   }
   function updateTrashButton() {
     const button = $('emptyTrash');
@@ -467,12 +502,14 @@ export function mountGallery(ui) {
         card.append(tile);
       } else {
         tile.onclick = () =>
-          $('gallery').dataset.pick === 'video'
-            ? ui.videoUI.fromPicture(picture)
-            : $('gallery').dataset.pick === 'lab'
-              ? loadRecipe(picture, true, true)
-              : viewFrame(index);
-        tools.append(...pictureActions(picture, true));
+          $('gallery').dataset.pick === 'retouch'
+            ? ui.editPicture(picture)
+            : $('gallery').dataset.pick === 'video'
+              ? ui.videoUI.fromPicture(picture)
+              : $('gallery').dataset.pick === 'lab'
+                ? loadRecipe(picture, true, true)
+                : viewFrame(index);
+        tools.append(...tileActions(picture));
         card.append(tile, tools);
       }
       return card;
@@ -531,7 +568,7 @@ export function mountGallery(ui) {
           return;
         }
         $('reloadGallery').disabled = false;
-        await viewFrame(index);
+        await viewFrame(index, { fromPreview: true });
       }
     } catch (e) {
       if (version === galleryVersion) $('galleryStatus').textContent = e.message;
@@ -626,7 +663,9 @@ export function mountGallery(ui) {
     if (action === 'erase') request.confirm = picture.file;
     if (action === 'favorite') request.favorite = !picture.favorite;
     pictureBusy = true;
-    button.disabled = true;
+    // Disabling the focused star would send subsequent frame shortcuts outside the dialog.
+    if (button === frameButtons.favorite) button.setAttribute('aria-disabled', 'true');
+    else button.disabled = true;
     updateTrashButton();
     try {
       // Edits can reorder pages and undo can reinsert an item at any position.
@@ -670,13 +709,10 @@ export function mountGallery(ui) {
             const item = pictures[index];
             item.favorite = result.favorite;
             const actions = $('galleryGrid').querySelector('[data-index="' + index + '"] .tileActions');
-            if (actions) actions.replaceChildren(...pictureActions(item, true));
-            if ($('detail').open && currentIndex === index)
-              $('frameActions').replaceChildren(...pictureActions(item, false));
-            if (hadFocus && currentIndex === index && $('detail').open)
-              $('frameActions').firstElementChild.focus();
-            else if (hadFocus && actions && !$('detail').open)
-              actions.firstElementChild.focus({ preventScroll: true });
+            if (actions) actions.replaceChildren(...tileActions(item));
+            if ($('detail').open && currentIndex === index) updateFrameActions(item);
+            if (hadFocus && actions && !$('detail').open)
+              actions.querySelector('[data-action="favorite"]').focus({ preventScroll: true });
           }
           return;
         }
@@ -711,7 +747,8 @@ export function mountGallery(ui) {
       else $('galleryStatus').textContent = e.message;
     } finally {
       pictureBusy = false;
-      button.disabled = false;
+      if (button === frameButtons.favorite) button.removeAttribute('aria-disabled');
+      else button.disabled = false;
       updateTrashButton();
       updateSelection();
     }
@@ -748,8 +785,8 @@ export function mountGallery(ui) {
       viewer.scrollTop = surface.offsetHeight * fy - y;
     }
     $('zoomReset').textContent = Math.round(zoom * 100) + '%';
-    $('zoomOut').disabled = zoom <= 1;
-    $('zoomIn').disabled = zoom >= 5;
+    $('zoomOut').setAttribute('aria-disabled', String(zoom <= 1));
+    $('zoomIn').setAttribute('aria-disabled', String(zoom >= 5));
     surface.setAttribute(
       'aria-label',
       zoom === 1 ? 'Увеличить изображение' : 'Вернуть изображение к размеру окна'
@@ -769,8 +806,8 @@ export function mountGallery(ui) {
     $('togglePrompt').focus();
   };
   $('toggleStrip').onclick = () => togglePanel($('toggleStrip'), $('filmstrip'));
-  $('zoomIn').onclick = () => zoomFrame(zoom * 1.25);
-  $('zoomOut').onclick = () => zoomFrame(zoom / 1.25);
+  $('zoomIn').onclick = () => zoom < 5 && zoomFrame(zoom * 1.25);
+  $('zoomOut').onclick = () => zoom > 1 && zoomFrame(zoom / 1.25);
   $('zoomReset').onclick = () => zoomFrame(1);
   surface.onclick = (e) => {
     if (dragged && e.detail) return;
@@ -824,6 +861,7 @@ export function mountGallery(ui) {
   };
   window.addEventListener('resize', () => {
     if ($('detail').open) {
+      positionMenu();
       zoomFrame(zoom);
       updateStrip();
     }
@@ -1062,7 +1100,20 @@ export function mountGallery(ui) {
       panel.prepend(group);
     }
   }
-  async function viewFrame(index) {
+  function closeGallery() {
+    $('detail').close();
+    $('gallery').close();
+  }
+  function showViewer(fromPreview) {
+    const back = fromPreview ? $('exitGallery') : $('closeImage');
+    for (const button of [$('closeImage'), $('exitGallery')]) {
+      button.title = button.ariaLabel + (button === back ? ' (Esc)' : '');
+    }
+    $('frameEscape').textContent = back.ariaLabel;
+    $('detail').oncancel = fromPreview ? closeGallery : null;
+    $('detail').showModal();
+  }
+  async function viewFrame(index, { fromPreview = false } = {}) {
     if (index < 0 || index >= pictures.length || $('reloadGallery').disabled) return;
     const id = ++detailVersion;
     if (cursor && (!(await ensureRange(index - 12, index + 13)) || id !== detailVersion)) return;
@@ -1070,7 +1121,7 @@ export function mountGallery(ui) {
     const picture = pictures[index];
     lastViewed = frameKey(picture);
     $('frameMeta').replaceChildren();
-    $('frameActions').replaceChildren(...pictureActions(picture, false));
+    updateFrameActions(picture);
     $('framePosition').textContent = index + 1 + ' / ' + pictures.length;
     $('frameBack').hidden = $('frameNext').hidden = pictures.length < 2;
     frameMessage('');
@@ -1084,7 +1135,7 @@ export function mountGallery(ui) {
     };
     frame.alt = 'Кадр ' + picture.number;
     frame.src = pictureUrl(picture);
-    if (!$('detail').open) $('detail').showModal();
+    if (!$('detail').open) showViewer(fromPreview);
     zoomFrame(1);
     $('frameInfo').scrollTop = 0;
     updateStrip();
@@ -1135,8 +1186,8 @@ export function mountGallery(ui) {
     };
   }
   $('reloadGallery').onclick = () => openGallery(galleryMode, true);
-  $('closeGallery').onclick = () => $('gallery').close();
-  $('closeImage').onclick = $('closeDetail').onclick = () => $('detail').close();
+  $('closeGallery').onclick = $('exitGallery').onclick = closeGallery;
+  $('closeImage').onclick = () => $('detail').close();
   $('pageBack').onclick = () => {
     void goToPage((page - 1) * pageSize);
   };
@@ -1166,6 +1217,10 @@ export function mountGallery(ui) {
   $('detail').onkeydown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     const key = event.key;
+    if (menu.matches(':popover-open')) {
+      if (key === 'Tab') menu.hidePopover();
+      return;
+    }
     if (key === 'ArrowRight' || key === 'ArrowLeft') {
       event.preventDefault();
       stepFrame(key === 'ArrowRight' ? 1 : -1);
@@ -1178,8 +1233,8 @@ export function mountGallery(ui) {
       $('togglePrompt').focus();
     } else if (!event.repeat && (event.code === 'KeyF' || key === 'Delete')) {
       const action = key === 'Delete' ? 'trash' : 'favorite';
-      const button = $('frameActions').querySelector('[data-action="' + action + '"]');
-      if (button) {
+      const button = frameButtons[action];
+      if (!button.hidden) {
         event.preventDefault();
         button.click();
       }
